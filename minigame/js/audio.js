@@ -196,10 +196,13 @@ module.exports = function (G) {
   const FF_HIT_V = {
     dog: "assets/sfx/firefly-hit-dog.wav",
     mouse: "assets/sfx/firefly-hit-mouse.wav",
-    ladybug: "assets/sfx/firefly-hit-ladybug.wav"
+    // 瓢虫命中：瓢虫1.mp4 结尾 6.42s 的实录“啪 + 金铃”（tools/extract_ladybug_video_sfx.py）
+    ladybug: "assets/sfx/ladybug-hit.wav",
+    // 荧光兔子命中：兔子1.mp4 结尾 8.92s 的实录“啪 + 轻铃”（tools/extract_rabbit1_video_sfx.py）
+    rabbit: "assets/sfx/rabbit1-hit.wav"
   };
   /* 没有音频能力时的合成回退：同样按物种换中心频率与低频垫底 */
-  const FF_HIT_TONE = { dog: [780, 520, 1], mouse: [1300, 980, 0], ladybug: [1720, 1240, 0] };
+  const FF_HIT_TONE = { dog: [780, 520, 1], mouse: [1300, 980, 0], ladybug: [1720, 1240, 0], rabbit: [1500, 1000, 1] };
   const FF_FLARE = "assets/sfx/firefly-flare.wav";
   /* 兔子音效：参考视频里精确截取的“跳一下”轻响（tools/extract_rabbit_sfx.py）
      只在每次起跳时播放一次，不再按移动计时循环，也不在蹲下时叠音。 */
@@ -207,6 +210,8 @@ module.exports = function (G) {
   const RABBIT_LAND = "assets/sfx/rabbit-video-2.wav";
   const RABBIT_HIT = "assets/sfx/rabbit-hit.wav";      // tools/gen_rabbit_hit_sfx.py 合成：低频 pop + 高频星爆 shimmer
   const LADYBUG_APPEAR = "assets/sfx/ladybug-appear.wav";
+  const RABBIT1_RUN = "assets/sfx/rabbit1-run.wav";    // 兔子1.mp4 0.14–1.80s：约 3Hz 的跑动咔哒声，循环
+  const RABBIT1_HIT = "assets/sfx/rabbit1-hit.wav";
   const FF_SPAWN = "assets/sfx/firefly-spawn.wav";
   const FF_SHIFT = "assets/sfx/firefly-shift.wav";
   let ffHitAt = 0, ffFlareAt = 0, ffSpawnAt = 0;
@@ -224,6 +229,7 @@ module.exports = function (G) {
   };
   G.playFireflyFlare = () => {
     if (!G.config.sound) return;
+    if (G.quietFireflyMode && G.quietFireflyMode()) return;   // 暗夜荧光：只留移动音与命中音
     const now = performance.now();
     if (ffFlareAt && now - ffFlareAt < 900) return;  // 五只同时张翅 = 一片沙沙声，限流
     ffFlareAt = now;
@@ -233,6 +239,7 @@ module.exports = function (G) {
   /* Peppy Cat 式轻量移动提示：偶发短音，不铺持续旋律，避免盖住拍击反馈。 */
   G.playFireflyMove = (species) => {
     if (!G.config.sound) return;
+    if (G.quietFireflyMode && G.quietFireflyMode()) return;   // 移动音改由 firefly-move.mp3 循环承担
     if (species === "rabbit") {
       if (G.playRabbitHopSfx) G.playRabbitHopSfx();
       else {
@@ -247,6 +254,7 @@ module.exports = function (G) {
   /* 出现/重生：视频里是一串极轻的 ~1kHz 小 ticks（1.9–3.3s 那一串），音量 0.24 */
   G.playFireflySpawn = () => {
     if (!G.config.sound) return;
+    if (G.quietFireflyMode && G.quietFireflyMode()) return;
     const now = performance.now();
     if (ffSpawnAt && now - ffSpawnAt < 260) return;      // 多只同时出现不要叠成一片
     ffSpawnAt = now;
@@ -256,6 +264,7 @@ module.exports = function (G) {
   /* 换关：柔和高亮 shimmer（配满屏金色火花 + 整屏交叉淡入） */
   G.playFireflyShift = () => {
     if (!G.config.sound) return;
+    if (G.quietFireflyMode && G.quietFireflyMode()) return;
     if (G.platform.sfx && G.platform.sfx(FF_SHIFT, 0.34)) return;
     tone("sine", 1050, 2100, 0.28, 0.10);
     tone("sine", 1560, 2600, 0.24, 0.07, 0.10);
@@ -308,11 +317,54 @@ module.exports = function (G) {
   };
   G.preloadRabbitVideoSfx = () => {
     if (!G.platform.preloadSfx) return;
-    [RABBIT_HOP, RABBIT_LAND, RABBIT_HIT, LADYBUG_APPEAR].forEach(src => G.platform.preloadSfx(src));
+    [RABBIT_HOP, RABBIT_LAND, RABBIT_HIT, LADYBUG_APPEAR, RABBIT1_RUN, RABBIT1_HIT].forEach(src => G.platform.preloadSfx(src));
   };
-  /* 瓢虫出现：播放从参考视频 0.33s“瓢虫出现”处截取/降噪的轻响 */
+
+  /* 水草森林的鲨鱼出场音乐（assets/audio/shark.mp3，约 5s，不循环）。
+     用独立的 InnerAudioContext 复用播放：mp3 走短音效池时，部分微信开发者工具版本会先转
+     同名 wav 再读并报 ENOENT；独立播放器与召唤/声音库里的 mp3 用法一致。 */
+  const SHARK_APPEAR = "assets/audio/shark.mp3";
+  let sharkPlayer = null, sharkBroken = false, lastSharkAt = 0;
+  function ensureSharkPlayer() {
+    if (sharkPlayer || sharkBroken) return sharkPlayer;
+    try {
+      const inWx = typeof wx !== "undefined" && typeof wx.createInnerAudioContext === "function";
+      if (inWx) {
+        sharkPlayer = wx.createInnerAudioContext();
+        sharkPlayer.src = SHARK_APPEAR;
+      } else if (typeof Audio !== "undefined") {
+        const abs = /^(?:data:|blob:|https?:|\/|wxfile:\/\/)/i.test(SHARK_APPEAR);
+        sharkPlayer = new Audio(abs || typeof location === "undefined" ? SHARK_APPEAR : "../" + SHARK_APPEAR);
+        sharkPlayer.preload = "auto";
+      }
+      if (sharkPlayer) {
+        sharkPlayer.loop = false;
+        sharkPlayer.volume = 0.6;
+        if (typeof sharkPlayer.onError === "function") sharkPlayer.onError(() => { sharkBroken = true; });
+        if (typeof sharkPlayer.addEventListener === "function") sharkPlayer.addEventListener("error", () => { sharkBroken = true; });
+      }
+    } catch (e) { sharkBroken = true; }
+    return sharkPlayer;
+  }
+  G.playSharkAppear = () => {
+    if (!G.config.sound) return;
+    const now = performance.now();
+    if (lastSharkAt && now - lastSharkAt < 5600) return;   // 素材 5s：多条鲨鱼接连出现时不叠音
+    lastSharkAt = now;
+    const p = ensureSharkPlayer();
+    if (!p) { tone("triangle", 150, 70, 0.5, 0.14); return; }
+    try { p.stop(); } catch (e) {}
+    try { if (typeof p.seek === "function") p.seek(0); } catch (e) {}
+    try { p.currentTime = 0; } catch (e) {}
+    const r = p.play();
+    if (r && typeof r.catch === "function") r.catch(() => {});
+  };
+  G.preloadSharkAppear = ensureSharkPlayer;
+  G.resetSharkAppear = () => { lastSharkAt = 0; };
+  /* 瓢虫出现：瓢虫1.mp4 开头 0.02–0.60s 的玩具启动沙沙声（实录，非合成） */
   G.playLadybugAppearSfx = () => {
     if (!G.config.sound) return;
+    if (G.quietFireflyMode && G.quietFireflyMode()) return;
     if (G.platform.sfx && G.platform.sfx(LADYBUG_APPEAR, 0.06)) return;
     // 素材不可用时的合成兜底：极轻的高频振翅
     tone("sine", 1700, 2500, 0.12, 0.035);
@@ -330,31 +382,97 @@ module.exports = function (G) {
     G.ladybugLoopActive = false;
   };
   G.updateLadybugLoop = () => {
+    // 瓢虫的移动音用 瓢虫1.mp4 里拆出的实录沙沙声（用户要求），不走共用的 firefly-move.mp3
     const S = G.session || {};
     const active = G.screen === "playing" && S.running && !S.paused && !S.counting &&
       G.preys && G.preys.some(p => p.type === "pool" && p.species === "ladybug" &&
         p.fade > 0.05 && !(p.vanishT > 0) && !(p.darkT > 0));
     if (active && !ladybugLoop) {
-      ladybugLoop = G.platform.loopSfx ? G.platform.loopSfx(LADYBUG_APPEAR, 0.05) : null;
+      ladybugLoop = G.platform.loopSfx ? G.platform.loopSfx(LADYBUG_APPEAR, 0.06) : null;
       G.ladybugLoopActive = !!ladybugLoop;
     } else if (!active && ladybugLoop) {
       G.stopLadybugLoop();
     }
   };
+  /* 荧光兔子：只在真的跑动时循环跑动声，停下（pauseT>0 / 速度≈0）就停，
+     和视频里"跳一段响一段、停下安静"一致。多只共用一个循环。 */
+  let rabbitLoop = null;
+  G.rabbitLoopActive = false;
+  G.stopRabbitLoop = () => {
+    if (rabbitLoop) {
+      try { rabbitLoop.stop(); } catch (e) {}
+      rabbitLoop = null;
+    }
+    G.rabbitLoopActive = false;
+  };
+  G.updateRabbitLoop = () => {
+    const S = G.session || {};
+    const active = G.config.sound && G.screen === "playing" && S.running && !S.paused && !S.counting &&
+      G.preys && G.preys.some(p => p.type === "pool" && p.species === "rabbit" &&
+        p.fade > 0.05 && !(p.vanishT > 0) && !(p.darkT > 0) && !(p.tp) &&
+        (p.pauseT || 0) <= 0 && (p.spd || 0) > 40);
+    if (active && !rabbitLoop) {
+      rabbitLoop = G.platform.loopSfx ? G.platform.loopSfx(RABBIT1_RUN, 0.10) : null;
+      G.rabbitLoopActive = !!rabbitLoop;
+    } else if (!active && rabbitLoop) {
+      G.stopRabbitLoop();
+    }
+  };
+  /* 暗夜荧光：只保留「移动音」（用户提供的 5s 实录，循环）与命中音。
+     移动音跟随场上还有活着的荧光虫；暂停、结算、切后台即停。 */
+  const FIREFLY_MOVE = "assets/audio/firefly-move.mp3";
+  let fireflyMoveLoop = null;
+  G.stopFireflyMoveLoop = () => {
+    if (fireflyMoveLoop) {
+      try { fireflyMoveLoop.stop(); } catch (e) {}
+      fireflyMoveLoop = null;
+    }
+  };
+  G.updateFireflyMoveLoop = () => {
+    const S = G.session || {};
+    // 荧光兔子 / 荧光瓢虫各用自己的实录移动音，不叠这段共用移动音
+    if (G.config.ffMode === "ff-rabbit" || G.config.ffMode === "ff-ladybug") {
+      if (fireflyMoveLoop) G.stopFireflyMoveLoop();
+      return;
+    }
+    const active = G.config.sound && G.quietFireflyMode && G.quietFireflyMode() &&
+      G.screen === "playing" && S.running && !S.paused && !S.counting &&
+      (G.preys || []).some(p => p && p.type === "pool" && p.fade > 0.05 &&
+        !(p.vanishT > 0) && !(p.darkT > 0));
+    if (active && !fireflyMoveLoop) {
+      fireflyMoveLoop = G.platform.loopSfx ? G.platform.loopSfx(FIREFLY_MOVE, 0.5) : null;
+    } else if (!active && fireflyMoveLoop) {
+      G.stopFireflyMoveLoop();
+    }
+  };
+
   G.playHit = (combo) => {
     const baseF = 480 + Math.min(combo || 0, 10) * 40;
     tone("sine", baseF, 150, 0.16, 0.32); tone("triangle", baseF * 2, 340, 0.1, 0.1);
   };
+  /* 暗夜荧光：除命中音与移动音外全部静音——出没/停下/换关/连击成就/倒计时都不出声。
+     只在对局中生效，首页与设置里的点击音不受影响。 */
+  G.quietFireflyMode = () => G.config.targetType === "pool" &&
+    (G.screen === "playing" || G.screen === "counting");
   /* 捕鼠室内房间：除老鼠叫声（出洞循环单声短吱 + 命中真实录音）外全部静音——
      拍偏、连击成就、倒计时提示音都不播。群鼠乱窜（swarm）与其它玩法不受影响。 */
   G.quietMouseRoom = () => G.config.targetType === "mouse" &&
     G.scene && G.scene.type === "mouse" &&
     (!G.scene.mouseBg || G.scene.mouseBg === "room");
-  G.playMiss = () => { if (G.quietMouseRoom && G.quietMouseRoom()) return; tone("triangle", 150, 95, 0.09, 0.16); };
+  G.playMiss = () => {
+    if (G.quietMouseRoom && G.quietMouseRoom()) return;
+    if (G.quietFireflyMode && G.quietFireflyMode()) return;
+    tone("triangle", 150, 95, 0.09, 0.16);
+  };
   G.playTick = () => tone("sine", 700, 0, 0.06, 0.14);
-  G.playGo = () => { if (G.quietMouseRoom && G.quietMouseRoom()) return; tone("sine", 1046, 0, 0.2, 0.2); };
+  G.playGo = () => {
+    if (G.quietMouseRoom && G.quietMouseRoom()) return;
+    if (G.quietFireflyMode && G.quietFireflyMode()) return;
+    tone("sine", 1046, 0, 0.2, 0.2);
+  };
   G.playCountdownTick = (step) => {
     if (G.quietMouseRoom && G.quietMouseRoom()) return;
+    if (G.quietFireflyMode && G.quietFireflyMode()) return;
     if (!G.config.sound) return;
     const now = performance.now();
     if (G._lastCountdownTick && now - G._lastCountdownTick < 90) return;
@@ -364,6 +482,7 @@ module.exports = function (G) {
   };
   G.playCountdownGo = () => {
     if (G.quietMouseRoom && G.quietMouseRoom()) return;
+    if (G.quietFireflyMode && G.quietFireflyMode()) return;
     if (!G.config.sound) return;
     const now = performance.now();
     if (G._lastCountdownGo && now - G._lastCountdownGo < 180) return;
@@ -373,6 +492,7 @@ module.exports = function (G) {
   };
   G.playMilestone = () => {
     if (G.quietMouseRoom && G.quietMouseRoom()) return;
+    if (G.quietFireflyMode && G.quietFireflyMode()) return;
     tone("sine", 660, 0, 0.09, 0.18); tone("sine", 880, 0, 0.09, 0.18, 0.08); tone("sine", 1100, 0, 0.12, 0.18, 0.16);
   };
   /* 老鼠命中叫声：真实录音（用户提供的实拍视频 2.05–3.10s，连着 3 声"唧唧"，

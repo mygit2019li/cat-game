@@ -1414,6 +1414,76 @@ module.exports = function (G) {
         }
       }
       G.draw.icon(c, "pool", cx0, cy0, s0);
+    } else if (key === "ff-ladybug") {
+      /* 荧光瓢虫二级卡：深色枯叶地 + 红壳黄足的瓢虫，和游戏内同一只。 */
+      const sg = c.createLinearGradient(0, y, 0, y + h);
+      sg.addColorStop(0, "#332316"); sg.addColorStop(.55, "#281a10"); sg.addColorStop(1, "#170e08");
+      c.fillStyle = sg; c.fillRect(x, y, w, h);
+      // 细碎麦秸/树皮：小图里用少量短线条示意枯叶地质感
+      const STRAW = ["#6b4a2c", "#8f6a41", "#a07a4c", "#b08a58", "#5a3d24"];
+      for (let i = 0; i < 58; i++) {
+        const r1 = ((i * 37) % 100) / 100, r2 = ((i * 61) % 100) / 100;
+        const px = x + r1 * w, py = y + r2 * h;
+        const len = (5 + (i * 13) % 16) * (w / 260), ang = (i % 7) * 0.42;
+        c.strokeStyle = STRAW[i % STRAW.length];
+        c.globalAlpha = 0.30 + (i % 5) * 0.11;
+        c.lineWidth = 0.7 + (i % 3) * 0.35;
+        c.beginPath(); c.moveTo(px - Math.cos(ang) * len / 2, py - Math.sin(ang) * len / 2);
+        c.lineTo(px + Math.cos(ang) * len / 2, py + Math.sin(ang) * len / 2); c.stroke();
+      }
+      c.globalAlpha = 1;
+      // 暗角
+      const vg = c.createRadialGradient(x + w * .5, y + h * .48, 0, x + w * .5, y + h * .5, Math.max(w, h) * .72);
+      vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.42)");
+      c.fillStyle = vg; c.fillRect(x, y, w, h);
+      const s0 = Math.min(w, h) / 152;
+      c.save();
+      c.translate(x + w * .5, y + h * .52);
+      c.scale(s0, s0);
+      G.draw.ladybugLight(c, { sc: 1, crawlAng: -Math.PI * 0.62, pauseT: 0, ph: 0.5, pulseK: 0.7, _headAng: -Math.PI * 0.62 }, 0.7);
+      c.restore();
+    } else if (key === "ff-rabbit") {
+      /* 荧光兔子二级卡：深色木地板 + 黄身橙腹的玩具兔（跳跃姿态、耳朵甩开）+ 身后几颗小星。 */
+      const sg = c.createLinearGradient(0, y, 0, y + h);
+      sg.addColorStop(0, "#2f1d17"); sg.addColorStop(.55, "#271811"); sg.addColorStop(1, "#180d0b");
+      c.fillStyle = sg; c.fillRect(x, y, w, h);
+      // 横向木纹：少量长弧线示意木地板质感
+      const GRAIN = ["#1a0e0b", "#3a241c", "#4a2e22", "#5a3a2a"];
+      for (let i = 0; i < 46; i++) {
+        const r1 = ((i * 41) % 100) / 100, r2 = ((i * 67) % 100) / 100;
+        const px = x + r1 * w, py = y + r2 * h;
+        const len = (18 + (i * 17) % 40) * (w / 260);
+        c.strokeStyle = GRAIN[i % GRAIN.length];
+        c.globalAlpha = 0.16 + (i % 4) * 0.07;
+        c.lineWidth = 0.6 + (i % 3) * 0.4;
+        c.beginPath(); c.moveTo(px - len / 2, py);
+        c.quadraticCurveTo(px, py + ((i % 5) - 2) * 1.6, px + len / 2, py); c.stroke();
+      }
+      c.globalAlpha = 1;
+      const vg = c.createRadialGradient(x + w * .5, y + h * .48, 0, x + w * .5, y + h * .5, Math.max(w, h) * .72);
+      vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.42)");
+      c.fillStyle = vg; c.fillRect(x, y, w, h);
+      const s0 = Math.min(w, h) / 150;
+      // 星尾：几颗大小不一的橙色小星落在兔子身后
+      const STARS = [[-0.95, 0.55, 9, 0.3], [-1.45, 0.25, 5, 1.2], [-1.95, 0.75, 7, 2.0], [-2.45, 0.35, 3.5, 0.8]];
+      STARS.forEach(st => {
+        const sx = x + w * .5 + st[0] * s0 * 42, sy = y + h * .52 + st[1] * s0 * 42, sr = st[2] * s0 * 1.3;
+        c.save(); c.translate(sx, sy); c.rotate(st[3]); c.globalAlpha = 0.85;
+        c.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const ang = i * Math.PI / 5 - Math.PI / 2, rr = (i % 2 ? 0.44 : 1) * sr;
+          const qx = Math.cos(ang) * rr, qy = Math.sin(ang) * rr;
+          if (i) c.lineTo(qx, qy); else c.moveTo(qx, qy);
+        }
+        c.closePath(); c.fillStyle = "#FFAE3C"; c.fill();
+        c.strokeStyle = "rgba(140,70,0,.35)"; c.lineWidth = 0.8; c.stroke();
+        c.restore();
+      });
+      c.save();
+      c.translate(x + w * .52, y + h * .52);
+      c.scale(s0, s0);
+      G.draw.rabbitLight(c, { sc: 1, crawlAng: Math.PI * 0.78, pauseT: 0, ph: 0.5, pulseK: 0.7, spd: 205, stepK: 1.2, _headAng: Math.PI * 0.78 }, 0.7);
+      c.restore();
     } else if (key === "bf-garden" || key === "bf-white") {
       /* 蝴蝶二级卡：花园彩蝶 / 素白蝴蝶，直接复用游戏内蝴蝶绘制。 */
       const white = key === "bf-white";
@@ -2021,7 +2091,9 @@ module.exports = function (G) {
     const selTarget = (group && group.targetByKey)
       ? (group.targetByKey[selCard.key] || G.config.targetType)
       : G.config.targetType;
-    const term = PLAY_TERM[selTarget] || PLAY_TERM.fish;   // 当前玩法的猎物/量词/环境音文案
+    const term = Object.assign({}, PLAY_TERM[selTarget] || PLAY_TERM.fish);   // 当前玩法的猎物/量词/环境音文案
+    if (selTarget === "pool" && selCard.key === "ff-ladybug") term.prey = "瓢虫";   // 同组三张卡：小虫 / 瓢虫 / 兔子
+    if (selTarget === "pool" && selCard.key === "ff-rabbit") term.prey = "兔子";
 
     // 游戏速度（舒缓 / 适中 / 活泼 → easy / normal / hard）
     text("游戏速度", colX[0], settingsTop + F(12), lblFs + "px sans-serif", C.ink2, "left");

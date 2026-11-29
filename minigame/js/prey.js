@@ -4,8 +4,18 @@ module.exports = function (G) {
   const rand = G.rand, clamp = G.clamp;
   let preys = [];
   G.preys = preys;
-  /* 第一版荧光只有一只荧光小虫；保留函数签名给构造/重生调用。 */
-  const pickFfToy = () => (G.FF_TOYS && G.FF_TOYS[0]) || { key: "firefly", size: 1 };
+  /* 暗夜荧光的玩具：第一版固定黄绿小虫；荧光瓢虫卡固定红壳瓢虫；荧光兔子卡固定黄身橙腹的玩具兔
+     （两张参考视频里都只有这一种）。 */
+  const pickFfToy = () => {
+    if (G.config.ffMode === "ff-ladybug") {
+      const lb = (G.FF_TOYS || []).find(t => t.key === "ladybug");
+      if (lb) return lb;
+    }
+    if (G.config.ffMode === "ff-rabbit") {
+      return { key: "rabbit", name: "荧光兔子", w: 1, spd: 1, fastP: 0.85, gait: 1, flare: 1, size: 1.15 };
+    }
+    return (G.FF_TOYS && G.FF_TOYS[0]) || { key: "firefly", size: 1 };
+  };
   /* 小河模式判定（历史 key 仍叫 pool）：捕鱼 + 当前海域为小河戏鱼
      （鱼不出屏，区别于水草模式的边界渐隐玩法） */
   const inPoolMode = () => !!(G.session && G.session.sea && G.session.sea.key === "pool");
@@ -640,6 +650,11 @@ module.exports = function (G) {
     }
     warpIn() {
       if (this.trail) this.trail.length = 0;      // 换位后旧绒线拖尾不能留在原地
+      /* 水草森林：鲨鱼被拍掉后换品种重新从屏外游入，进场时播一次出场音乐。
+         开局就已在水里的鲨鱼由 game.js 的 beginPlay 补播（开局时还没 running）。 */
+      if (this.type === "fish" && this.species && this.species.key === "shark" &&
+          G.session && G.session.sea && G.session.sea.key === "kelp" && G.session.running &&
+          G.playSharkAppear) G.playSharkAppear();
       if (this.type === "butterfly") { this.butterflyEnter(); return; }
       const b = G.bounds(), m = 110, FD = 120;
       const top = b.y + this.def.yMin * b.h, bot = b.y + this.def.yMax * b.h;
@@ -1475,6 +1490,10 @@ module.exports = function (G) {
             fastP: Math.min(.82, (baseP.fastP || 0) + .18),
             pause: Math.max(.34, (baseP.pause || .6) * .6)
           })
+        : G.config.ffMode === "ff-ladybug"
+        ? Object.assign({}, baseP, (G.FF_LADYBUG || {})[this.stage] || {})
+        : G.config.ffMode === "ff-rabbit"
+        ? Object.assign({}, baseP, (G.FF_RABBIT || {})[this.stage] || {})
         : baseP;
       const toy = this.toy || { spd: 1, fastP: 0, gait: 1, flare: 1 };
       const S = G.platform.S || 1;
@@ -1538,7 +1557,7 @@ module.exports = function (G) {
       // 难度倍率：悠闲停顿更长（更好拍）、激烈更短（0.85）
       const difK = ({ easy: 1.2, normal: 1, hard: 0.85 })[G.config.difficulty] || 1;
       const WALK_K = 1.5;              // 行走段整体拉长：与停顿配成约 2.4s 一个节拍（60s 局 ≈ 25 次停顿）
-      const pauseWant = Math.max(0.22, Math.min(0.9, (P.pause || 0.6) * kEff * difK));
+      const pauseWant = Math.max(0.22, Math.min(P.pauseMax == null ? 0.9 : P.pauseMax, (P.pause || 0.6) * kEff * difK));
 
       if (this.pauseT > 0) {
         /* ===== 停顿中：不前进，身体左右调头 ===== */
@@ -1587,7 +1606,8 @@ module.exports = function (G) {
             this.pauseDur = pauseWant;
             this.pauseT = pauseWant;
             this.pauseAng = this.driftAng;
-            const turn = Math.min(0.44, 2.2 * pauseWant * 0.45);   // ±25° 左右，停顿越短幅度越小
+            const turnMax = P.turnMax == null ? 0.44 : P.turnMax;
+            const turn = Math.min(turnMax, 2.2 * pauseWant * 0.45);   // ±25° 左右，瓢虫停顿只小幅调头
             this.pauseTurnTo = this.driftAng + (Math.random() < 0.5 ? -turn : turn);
             this.nextAng = this.pauseTurnTo + rand(-0.35, 0.35);   // 下一段行进方向 ±20°
             this.fast = false;
@@ -1596,7 +1616,15 @@ module.exports = function (G) {
         }
       }
       const paused = this.pauseT > 0;
+      const bunny = G.config.ffMode === "ff-rabbit";
+      // 兔子跳跃节拍：起跳→腾空→落地约 0.45s 一跳（视频 3Hz 的窸窣声就是这个节拍）
+      if (bunny) {
+        if (paused || (this.spd || 0) < 20) this.hopT = 0;
+        else this.hopT = (this.hopT || 0) + dt * (1.3 + this.spd * 0.0045);
+      }
       let targetSp = (this.fast ? P.fast : P.slow) * MS * (this.speedMul || 1) * (this.adaptiveSlow || 1) * (toy.spd || 1);
+      // 视频里每跳速度在 290–470px/s 间起伏（±~15%），落地那一下最慢、蹬出去最快
+      if (bunny && !paused) targetSp *= 1 - 0.14 * Math.cos((this.hopT || 0) * Math.PI * 2);
       if (paused) targetSp = 0;
       // 收速度要快（停顿不该有滑行感，全程漂移 <4px）；起步 40–80ms 快速拉满，像虫子突然窜出去
       this.rampT = Math.max(0, (this.rampT || 0) - dt);
@@ -1610,7 +1638,7 @@ module.exports = function (G) {
 
       /* ---------- 缓慢转向 + 边界处理（先软推，贴上再镜像反弹）；停顿中朝向由调头逻辑接管 ---------- */
       if (!paused) {
-        this.driftTurn = (this.driftTurn || 0) + rand(-1, 1) * 0.75 * dt;
+        this.driftTurn = (this.driftTurn || 0) + rand(-1, 1) * (P.turnJit == null ? 0.75 : P.turnJit) * dt;
         this.driftTurn = Math.max(-0.5, Math.min(0.5, this.driftTurn));
         this.driftAng = (this.driftAng || 0) + this.driftTurn * dt;
         const m = 62 * MS;
@@ -1647,10 +1675,16 @@ module.exports = function (G) {
 
       /* ---------- 尾迹：走过的地面留几点金色碎屑（急爬时更密） ---------- */
       this.emberAcc = (this.emberAcc || 0) + this.spd * dt;
-      const emberStep = this.fast ? 26 : 54;
+      const lady = G.config.ffMode === "ff-ladybug";
+      const emberStep = bunny ? 55 : (lady ? (this.fast ? 24 : 42) : (this.fast ? 26 : 54));
       if (this.emberAcc > emberStep) {
         this.emberAcc = 0;
-        if (G.emberTrail) G.emberTrail(this.x - Math.cos(this.driftAng) * 10, this.y + 20);
+        if (bunny) {
+          // 尾巴下方掉星星：每跳落一颗大的，平时偶尔补小的
+          if (G.rabbitTrail) G.rabbitTrail(this.x - Math.cos(this.driftAng) * 22, this.y - Math.sin(this.driftAng) * 22);
+        } else if (lady) {
+          if (G.ladybugTrail) G.ladybugTrail(this.x - Math.cos(this.driftAng) * 16, this.y - Math.sin(this.driftAng) * 16);
+        } else if (G.emberTrail) G.emberTrail(this.x - Math.cos(this.driftAng) * 10, this.y + 20);
       }
 
       /* ---------- "闪一下"：狗甩耳 / 鼠抖杆线 / 瓢虫开鞘翅，常态微亮，周期性放大一档 ---------- */
@@ -2333,9 +2367,11 @@ module.exports = function (G) {
         G.draw.frog(ctx, this, t);
         ctx.restore();
       } else if (this.type === "pool") {
-        // 第一版荧光：暗夜荧光自带底光/旋转/淡入淡出（D.poolLight 内部按 p.fade 接管透明度）
+        // 第一版荧光 / 荧光瓢虫：都自带底光/旋转/淡入淡出，按二级卡分流到不同画法
         ctx.translate(this.x, this.y - (this.hopOff || 0));
-        G.draw.poolLight(ctx, this, t);
+        if (G.config.ffMode === "ff-ladybug") G.draw.ladybugLight(ctx, this, t);
+        else if (G.config.ffMode === "ff-rabbit") G.draw.rabbitLight(ctx, this, t);
+        else G.draw.poolLight(ctx, this, t);
       } else if (this.type === "tadpole") {
         /* D.tadpole 用绝对坐标画尾链；这里不能再 translate，否则会被平移两次画到屏外。 */
         G.draw.tadpole(ctx, this, t);

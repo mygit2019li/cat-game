@@ -1117,6 +1117,396 @@ module.exports = function (G) {
     ctx.restore();
   };
 
+  /* ---------- 荧光瓢虫：暗夜荧光第二张卡（参考视频 瓢虫1.mp4） ----------
+     俯视：红壳 + 黑色背中线 + 一道黄色斜斑，黑头、两只黄绿触角、三对黄绿步足；
+     腹下一直亮着一团暖橙光，在深色枯叶地上格外显眼。被点中后由 lightPop 炸成彩色星星。 */
+  D.ladybugLight = (ctx, p, t) => {
+    const sc = p.sc || 1;
+    const R = 42 * sc;
+    const paused = (p.pauseT || 0) > 0;
+    const ph = p.ph || 0;
+    if (p.crawlAng != null) {
+      if (p._headAng == null) p._headAng = p.crawlAng;
+      else {
+        let d = p.crawlAng - p._headAng;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        p._headAng += d * 0.18;
+      }
+    }
+    const head = p._headAng == null ? 0 : p._headAng;
+    const gait = t * (paused ? 2.4 : 10.5) + ph * 5;
+    const gaitAmp = paused ? 0.18 : 0.72;
+    const breathe = 1 + 0.022 * Math.sin(t * 2 * Math.PI * 1.5 + ph);
+    const glowK = 0.78 + 0.22 * (p.pulseK == null ? 0.5 : p.pulseK);
+    ctx.save();
+    // 1) 地面暖橙光晕：视频里瓢虫走到哪儿，身下就有一团橙光
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const gr = R * 3.15;
+    const glow = ctx.createRadialGradient(0, R * 0.10, 0, 0, R * 0.10, gr);
+    glow.addColorStop(0, "rgba(255,176,92," + (0.30 * glowK).toFixed(3) + ")");
+    glow.addColorStop(0.38, "rgba(255,132,48," + (0.17 * glowK).toFixed(3) + ")");
+    glow.addColorStop(0.72, "rgba(214,92,28," + (0.07 * glowK).toFixed(3) + ")");
+    glow.addColorStop(1, "rgba(190,70,20,0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(0, R * 0.10, gr, 0, Math.PI * 2); ctx.fill();
+    // 贴身的一小团更亮的橙红
+    const gr2 = ctx.createRadialGradient(0, R * 0.16, 0, 0, R * 0.16, R * 1.55);
+    gr2.addColorStop(0, "rgba(255,196,120," + (0.30 * glowK).toFixed(3) + ")");
+    gr2.addColorStop(1, "rgba(255,120,40,0)");
+    ctx.fillStyle = gr2;
+    ctx.beginPath(); ctx.arc(0, R * 0.16, R * 1.55, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    // 2) 柔和投影（光是从虫子底下发出的，影子只留很淡的一圈压住地面）
+    ctx.fillStyle = "rgba(10,5,2,.34)";
+    ctx.beginPath(); ctx.ellipse(0, R * 0.24, R * 0.95, R * 0.60, 0, 0, Math.PI * 2); ctx.fill();
+
+    // 2.5) 虫子上方三颗缓慢闪烁的小星（参考视频里一直飘在瓢虫上方，屏幕对齐、不随身体旋转）
+    const stars = [[-0.62, -1.42, 0.095, 0.0], [0.10, -1.92, 0.075, 2.1], [0.86, -1.48, 0.085, 4.2]];
+    stars.forEach(st => {
+      const tw = 0.55 + 0.45 * Math.sin(t * 2.0 + ph + st[3]);
+      const sr = R * st[2] * (0.75 + 0.45 * tw);
+      ctx.save();
+      ctx.translate(R * st[0], R * st[1] + Math.sin(t * 1.4 + st[3]) * R * 0.055);
+      ctx.rotate(Math.sin(t * 0.8 + st[3]) * 0.22);
+      ctx.globalAlpha = 0.35 + 0.55 * tw;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const ang = -Math.PI / 2 + i * Math.PI / 5;
+        const rr = (i % 2 ? 0.44 : 1) * sr;
+        const px = Math.cos(ang) * rr, py = Math.sin(ang) * rr;
+        if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = "#ffd75a"; ctx.fill();
+      ctx.strokeStyle = "rgba(180,110,10,.45)"; ctx.lineWidth = Math.max(0.6, R * 0.012); ctx.stroke();
+      ctx.restore();
+    });
+
+    ctx.rotate(head + Math.sin(t * 2.2 + ph) * 0.035);
+    ctx.scale(breathe, breathe);
+
+    // 3) 六足：黄绿色细足、两段式 + 膝节小点；爬行时三对交替摆动，停驻时只轻轻颤。
+    //    参考视频里足基本收在壳下，这里只让足尖从壳缘探出一小截，走动时才看得出摆动
+    const legPairs = [
+      { x: R * 0.32, out: R * 0.92, back: R * 0.24, knee: R * 0.55 },
+      { x: R * 0.00, out: R * 1.00, back: R * 0.00, knee: R * 0.62 },
+      { x: -R * 0.32, out: R * 0.90, back: -R * 0.24, knee: R * 0.55 }
+    ];
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.strokeStyle = pass ? "#e6dc42" : "#4f4c12";
+      ctx.lineWidth = pass ? Math.max(1.0, R * 0.046) : Math.max(1.8, R * 0.086);
+      ctx.lineCap = "round";
+      for (let s = 1; s >= -1; s -= 2) {
+        legPairs.forEach((lp, i) => {
+          const swing = Math.sin(gait + ((i + (s > 0 ? 0 : 1)) % 2) * Math.PI) * gaitAmp;
+          const sx = lp.x, sy = s * R * 0.30;
+          const kx = sx - lp.knee * 0.55 + swing * R * 0.11, ky = s * (R * 0.54 + lp.knee * 0.14);
+          const fx = sx + lp.back + swing * R * 0.22, fy = s * lp.out;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.quadraticCurveTo(kx, ky, fx, fy);
+          ctx.stroke();
+          if (pass) {
+            // 膝节小点 + 足尖：让六足有玩具关节的细节
+            ctx.fillStyle = "#f3ea72";
+            ctx.beginPath(); ctx.arc(kx, ky, Math.max(0.8, R * 0.032), 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(fx, fy, Math.max(1.0, R * 0.038), 0, Math.PI * 2); ctx.fill();
+          }
+        });
+      }
+    }
+    // 4) 前胸背板：黄色圆背板，后半压在鞘翅下面、前半露出成半圆；前缘两颗黑眼睛带青色高光
+    //    （逐帧放大参考视频：头是黄色而不是黑色，眼睛很小、带一点青）
+    const pcx = R * 0.76, pr = R * 0.285;
+    const pg = ctx.createRadialGradient(pcx - R * 0.04, -R * 0.10, R * 0.02, pcx, 0, pr * 1.05);
+    pg.addColorStop(0, "#ffe463");
+    pg.addColorStop(0.50, "#ffd21e");
+    pg.addColorStop(1, "#eda60f");
+    ctx.fillStyle = pg;
+    ctx.beginPath(); ctx.arc(pcx, 0, pr, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(120,70,0,.75)";
+    ctx.lineWidth = Math.max(0.9, R * 0.018);
+    ctx.stroke();
+    for (let s = 1; s >= -1; s -= 2) {
+      ctx.fillStyle = "#1c1515";
+      ctx.beginPath(); ctx.arc(pcx + R * 0.14, s * R * 0.095, Math.max(1.6, R * 0.050), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgba(140,232,255,.95)";
+      ctx.beginPath(); ctx.arc(pcx + R * 0.128, s * R * 0.080, Math.max(0.7, R * 0.019), 0, Math.PI * 2); ctx.fill();
+    }
+    // 5) 触角：两根金黄色触须，从背板两侧伸出后绕成一个环、尖端回勾（参考视频的标志性卷曲）
+    const aw = Math.sin(t * 3.4 + ph * 2) * (paused ? 0.08 : 0.035);
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.strokeStyle = pass ? "#ffd21e" : "rgba(80,50,0,.85)";
+      ctx.lineWidth = pass ? Math.max(1.0, R * 0.034) : Math.max(1.8, R * 0.070);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (let s = 1; s >= -1; s -= 2) {
+        const cx = R * (0.90 + aw * s * 0.5), cy = s * R * 0.40, rr = R * 0.13;
+        ctx.beginPath();
+        ctx.moveTo(pcx + R * 0.10, s * R * 0.19);
+        ctx.quadraticCurveTo(R * (1.04 + aw * s), s * R * 0.24, cx + rr, cy);
+        ctx.arc(cx, cy, rr, 0, s * Math.PI * 1.55, s < 0);
+        ctx.stroke();
+      }
+    }
+    // 6) 鞘翅：接近正圆的品红壳 + 尾部实心黄色开裂 + 两片翅上大小不一的暗红斑点
+    //    （参考里没有黑色背中线，黄缝从翅尾一直收窄到背板前缘）
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const shellGlow = ctx.createRadialGradient(0, 0, R * 0.35, 0, 0, R * 1.55);
+    shellGlow.addColorStop(0, "rgba(255,52,96,.20)");
+    shellGlow.addColorStop(0.55, "rgba(255,30,80,.10)");
+    shellGlow.addColorStop(1, "rgba(255,20,70,0)");
+    ctx.fillStyle = shellGlow;
+    ctx.beginPath(); ctx.arc(0, 0, R * 1.55, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    const bg = ctx.createLinearGradient(-R * 0.70, -R * 0.60, R * 0.55, R * 0.70);
+    bg.addColorStop(0, "#ff5a7c");
+    bg.addColorStop(0.40, "#f0305c");
+    bg.addColorStop(0.78, "#d81845");
+    bg.addColorStop(1, "#b30e38");
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.ellipse(-R * 0.02, 0, R * 0.78, R * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(-R * 0.02, 0, R * 0.78, R * 0.72, 0, 0, Math.PI * 2); ctx.clip();
+    // 下缘内阴影：壳体鼓胀、底边压暗一点
+    const inner = ctx.createRadialGradient(-R * 0.18, -R * 0.20, R * 0.12, -R * 0.02, 0, R * 0.95);
+    inner.addColorStop(0, "rgba(255,180,190,0)");
+    inner.addColorStop(0.66, "rgba(255,110,150,.05)");
+    inner.addColorStop(1, "rgba(80,0,26,.34)");
+    ctx.fillStyle = inner;
+    ctx.fillRect(-R, -R, R * 2, R * 2);
+    // 暗红斑点：两片鞘翅上大小不一（参考里能数出约 10 个）
+    ctx.fillStyle = "rgba(104,4,34,.56)";
+    [[0.26, -0.30, 0.072], [0.04, -0.44, 0.092], [-0.26, -0.38, 0.078], [-0.50, -0.22, 0.058], [-0.12, -0.20, 0.042],
+     [0.30, 0.30, 0.068], [0.02, 0.45, 0.098], [-0.30, 0.40, 0.082], [-0.54, 0.20, 0.054], [-0.10, 0.23, 0.044]].forEach(s => {
+      ctx.beginPath(); ctx.ellipse(R * s[0], R * s[1], R * s[2], R * s[2] * 0.90, 0, 0, Math.PI * 2); ctx.fill();
+    });
+    // 黄色开裂：从翅尾一直收窄到背板前缘的实心黄楔，两侧只留细暗线
+    const yg = ctx.createLinearGradient(-R * 0.78, 0, R * 0.68, 0);
+    yg.addColorStop(0, "#ffdf55");
+    yg.addColorStop(0.60, "#ffd21e");
+    yg.addColorStop(1, "#f3b81a");
+    ctx.fillStyle = yg;
+    ctx.beginPath();
+    ctx.moveTo(-R * 0.78, -R * 0.13);
+    ctx.lineTo(R * 0.68, 0);
+    ctx.lineTo(-R * 0.78, R * 0.13);
+    ctx.closePath(); ctx.fill();
+    // 裂缝两侧的暗线，让黄缝像"壳裂开"而不是贴上去的黄纸
+    ctx.strokeStyle = "rgba(110,0,32,.55)";
+    ctx.lineWidth = Math.max(0.8, R * 0.016);
+    ctx.beginPath(); ctx.moveTo(-R * 0.78, -R * 0.13); ctx.lineTo(R * 0.68, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-R * 0.78, R * 0.13); ctx.lineTo(R * 0.68, 0); ctx.stroke();
+    ctx.restore();
+    // 壳缘：一圈细的深红描边 + 左上受光的粉边
+    ctx.strokeStyle = "rgba(120,0,34,.50)";
+    ctx.lineWidth = Math.max(1.0, R * 0.020);
+    ctx.beginPath(); ctx.ellipse(-R * 0.02, 0, R * 0.775, R * 0.715, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,160,180,.40)";
+    ctx.lineWidth = Math.max(1.0, R * 0.016);
+    ctx.beginPath(); ctx.ellipse(-R * 0.02, 0, R * 0.762, R * 0.702, 0, Math.PI * 0.95, Math.PI * 1.55); ctx.stroke();
+    // 7) 高光：左上柔光（玩具壳的一点反光，不盖过壳色）
+    const spec = ctx.createRadialGradient(-R * 0.36, -R * 0.30, 0, -R * 0.36, -R * 0.30, R * 0.38);
+    spec.addColorStop(0, "rgba(255,240,244,.26)");
+    spec.addColorStop(0.55, "rgba(255,220,230,.10)");
+    spec.addColorStop(1, "rgba(255,220,230,0)");
+    ctx.fillStyle = spec;
+    ctx.beginPath(); ctx.ellipse(-R * 0.36, -R * 0.30, R * 0.38, R * 0.20, -0.45, 0, Math.PI * 2); ctx.fill();
+    // 8) 停驻提示：停住时外圈亮一下，猫看得出"它停下了"
+    if (paused) {
+      ctx.strokeStyle = "rgba(255,208,120,.62)";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(0, 0, R * 1.45 + Math.sin(t * 8) * 3, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  /* ---------- 荧光兔子（参考视频 兔子1.mp4 逐帧放大校准） ----------
+     黄柠檬色蛋形身体 + 中央透出的橙色光；头在前端：两颗小蓝眼 + 一条蓝色微笑；
+     两只长耳黄外侧、青蓝内侧——静止时贴在身侧，跳起时向外甩开翻出内侧，再向后拖；
+     尾部一个小圆球；身下暖黄光晕。身后撒星星的尾迹在 scenery 的 G.rabbitTrail 里。
+     局部坐标：+x 为前进方向，R = 42*sc。 */
+  D.rabbitLight = (ctx, p, t) => {
+    const sc = p.sc || 1;
+    const R = 42 * sc;
+    const paused = (p.pauseT || 0) > 0;
+    const ph = p.ph || 0;
+    if (p.crawlAng != null) {
+      if (p._headAng == null) p._headAng = p.crawlAng;
+      else {
+        let d = p.crawlAng - p._headAng;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        p._headAng += d * 0.22;
+      }
+    }
+    const head = p._headAng == null ? 0 : p._headAng;
+    const P = (G.FF_RABBIT || {})[p.stage || 1] || { fast: 205 };
+    const hopK = Math.max(0, Math.min(1, ((p.spd || 0) / (P.fast || 205)) - 0.05));   // 0 静止 → 1 全速跳
+    const breathe = 1 + 0.02 * Math.sin(t * 2 * Math.PI * 1.3 + ph);
+    // 跳跃周期：cyc 0 = 蹬地起跳（身体拉长、耳朵向后贴），0.5 = 腾空最高点（身体变圆变大、耳朵向两侧翻飞）
+    const cyc = ((p.hopT || 0) % 1 + 1) % 1;
+    const stretchK = 0.5 + 0.5 * Math.cos(cyc * Math.PI * 2);   // 1 起跳 → 0 最高点
+    const airK = 1 - stretchK;
+    const stretch = (2 * stretchK - 1) * hopK;                  // -1 最高点（圆）→ 1 起跳（长）
+    // 耳朵：静止时单耳偶尔抖一下；跳动时随腾空翻出内侧（两耳不对称，几乎每帧都在变）
+    const idleCyc = ((t * 0.7 + ph * 0.5) % 1 + 1) % 1;
+    const idleLift = Math.sin(Math.min(1, idleCyc / 0.85) * Math.PI);   // ~1.4s 一次：0.5s 抬起 → 保持 → 0.5s 放下
+    const twitchSide = Math.floor(t * 0.7 + ph * 0.5) % 2 === 0 ? 1 : -1;
+    const earKOf = (s) => {
+      if (paused || hopK < 0.08) return idleLift * (s === twitchSide ? 0.45 : 0.10);
+      return Math.min(1, hopK * airK * (0.85 + 0.15 * Math.sin(t * 11 + s * 1.7 + ph)));
+    };
+    const sway = (paused || hopK < 0.08) ? Math.sin(t * 1.4 + ph) * 0.07 + twitchSide * idleLift * 0.05 : Math.sin(t * 2.0 + ph) * 0.03;
+    const ely = p.elytraK == null ? 0.28 : p.elytraK;
+    const glowK = Math.min(1.25, 0.70 + 0.30 * (p.pulseK == null ? 0.5 : p.pulseK) + 0.45 * Math.max(0, ely - 0.3));
+    const blink = Math.max(0, (Math.sin(t * 1.9 + ph * 3) - 0.965) / 0.035);
+
+    ctx.save();
+    // 1) 地面暖黄光晕：玩具走到哪儿，身下的木地板就被照亮一圈
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const gr = R * 2.3;
+    const glow = ctx.createRadialGradient(0, R * 0.12, 0, 0, R * 0.12, gr);
+    glow.addColorStop(0, "rgba(255,214,110," + (0.30 * glowK).toFixed(3) + ")");
+    glow.addColorStop(0.45, "rgba(255,170,60," + (0.14 * glowK).toFixed(3) + ")");
+    glow.addColorStop(1, "rgba(255,140,40,0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(0, R * 0.12, gr, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    // 2) 投影：腾空时影子缩小变淡，落地又压回去
+    ctx.fillStyle = "rgba(8,4,2,.36)";
+    ctx.globalAlpha = 1 - 0.35 * airK * hopK;
+    ctx.beginPath(); ctx.ellipse(-R * 0.02, R * 0.24, R * (0.80 - 0.12 * airK * hopK), R * (0.42 - 0.06 * airK * hopK), 0, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.translate(0, -R * 0.12 * airK * hopK);
+    ctx.rotate(head + sway);
+    const grow = 1 + 0.07 * airK * hopK;                         // 最高点离镜头最近，整体略大
+    ctx.scale(breathe * (1 + 0.18 * stretch) * grow, breathe * (1 - 0.13 * stretch) * grow);
+
+    const bodyPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(R * 0.95, 0);
+      ctx.bezierCurveTo(R * 0.93, R * 0.44, R * 0.50, R * 0.64, R * 0.08, R * 0.64);
+      ctx.bezierCurveTo(-R * 0.40, R * 0.64, -R * 0.80, R * 0.42, -R * 0.80, R * 0.10);
+      ctx.bezierCurveTo(-R * 0.80, -R * 0.42, -R * 0.40, -R * 0.64, R * 0.08, -R * 0.64);
+      ctx.bezierCurveTo(R * 0.50, -R * 0.64, R * 0.93, -R * 0.44, R * 0.95, 0);
+      ctx.closePath();
+    };
+
+    // 3) 尾巴：后端一个小圆球
+    ctx.fillStyle = "#FFE62A";
+    ctx.strokeStyle = "rgba(200,130,0,.45)";
+    ctx.lineWidth = Math.max(0.8, R * 0.02);
+    ctx.beginPath(); ctx.arc(-R * 0.80, 0, R * 0.17, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "rgba(255,250,170,.5)";
+    ctx.beginPath(); ctx.arc(-R * 0.84, -R * 0.05, R * 0.07, 0, Math.PI * 2); ctx.fill();
+
+    // 4) 身体：柠檬黄蛋形，前端宽、后端收
+    const bg = ctx.createRadialGradient(-R * 0.10, -R * 0.22, R * 0.05, 0, 0, R * 1.05);
+    bg.addColorStop(0, "#FFF24C");
+    bg.addColorStop(0.55, "#FFE01E");
+    bg.addColorStop(1, "#F2C012");
+    ctx.fillStyle = bg;
+    bodyPath(); ctx.fill();
+    ctx.save();
+    bodyPath(); ctx.clip();
+    // 中央橙光：从身体中心向外扩散、到边缘渐隐（视频里像肚子里点了盏橙灯）
+    const og = ctx.createRadialGradient(R * 0.02, 0, R * 0.06, R * 0.02, 0, R * 0.82);
+    og.addColorStop(0, "rgba(255,104,24," + (0.96 * glowK).toFixed(3) + ")");
+    og.addColorStop(0.42, "rgba(255,126,36," + (0.86 * glowK).toFixed(3) + ")");
+    og.addColorStop(0.72, "rgba(255,168,60," + (0.42 * glowK).toFixed(3) + ")");
+    og.addColorStop(1, "rgba(255,200,90,0)");
+    ctx.fillStyle = og;
+    ctx.fillRect(-R, -R, R * 2, R * 2);
+    // 边缘一圈暗黄内阴影，让身体鼓起来
+    const inner = ctx.createRadialGradient(0, 0, R * 0.42, 0, 0, R * 0.92);
+    inner.addColorStop(0, "rgba(200,120,0,0)");
+    inner.addColorStop(1, "rgba(190,110,0,.34)");
+    ctx.fillStyle = inner;
+    ctx.fillRect(-R, -R, R * 2, R * 2);
+    ctx.restore();
+    ctx.strokeStyle = "rgba(200,130,0,.45)";
+    ctx.lineWidth = Math.max(0.8, R * 0.02);
+    bodyPath(); ctx.stroke();
+
+    // 5) 耳朵：黄外侧 + 青蓝内侧；restA 贴背、spreadA 向外甩开
+    // 耳朵是两片长而宽的叶子：根部在头两侧、几乎盖住身体侧面，末端圆润
+    const earLen = R * 1.02, earWid = R * 0.36;
+    for (let s = 1; s >= -1; s -= 2) {
+      const earK = earKOf(s);
+      const restA = s > 0 ? Math.PI - 0.14 : -(Math.PI - 0.14);
+      const spreadA = s * 1.3;                                   // 最高点两耳接近 ±75° 翻开
+      const ang = restA + (spreadA - restA) * earK;
+      const bx = R * 0.42, by = s * R * 0.20;
+      const cx = bx + Math.cos(ang) * earLen * 0.5, cy = by + Math.sin(ang) * earLen * 0.5;
+      const petal = (scale, fill, stroke) => {
+        const L = earLen * scale, Wd = earWid * scale;
+        ctx.beginPath();
+        ctx.moveTo(-L / 2, 0);
+        ctx.bezierCurveTo(-L * 0.10, -Wd * 0.70, L * 0.30, -Wd * 0.72, L * 0.48, -Wd * 0.30);
+        ctx.bezierCurveTo(L * 0.56, -Wd * 0.10, L * 0.56, Wd * 0.10, L * 0.48, Wd * 0.30);
+        ctx.bezierCurveTo(L * 0.30, Wd * 0.72, -L * 0.10, Wd * 0.70, -L / 2, 0);
+        ctx.closePath();
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = Math.max(0.8, R * 0.018); ctx.stroke(); }
+      };
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+      petal(1.06, "rgba(170,100,0,.32)", null);               // 耳根压在身上的暗边
+      petal(1, "#FFE62A", "rgba(200,130,0,.5)");
+      if (earK > 0.35) {
+        // 翻出内侧：整片耳朵露出青蓝，只留黄边
+        ctx.globalAlpha = Math.min(1, (earK - 0.35) / 0.5);
+        petal(0.76, "#3CC8DA", null);
+        ctx.globalAlpha = 1;
+      } else {
+        petal(0.45, "rgba(255,248,150,.35)", null);           // 贴背时中间一道浅色棱线
+      }
+      ctx.restore();
+    }
+
+    // 6) 眼睛：两颗小蓝眼，带一点浅蓝高光，偶尔眨一下
+    for (let s = 1; s >= -1; s -= 2) {
+      ctx.save();
+      ctx.translate(R * 0.76, s * R * 0.21);
+      ctx.scale(1, 1 - 0.9 * blink);
+      ctx.fillStyle = "#1E4B93";
+      ctx.beginPath(); ctx.arc(0, 0, Math.max(1.4, R * 0.055), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#7CC4FF";
+      ctx.beginPath(); ctx.arc(-R * 0.016, -R * 0.018, Math.max(0.6, R * 0.020), 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    // 7) 嘴：前端一条向外鼓的蓝色微笑弧
+    ctx.strokeStyle = "#2A62C4";
+    ctx.lineWidth = Math.max(1.2, R * 0.05);
+    ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(R * 0.70, 0, R * 0.22, -0.58, 0.58); ctx.stroke();
+
+    // 8) 高光：左上柔光 + 一点镜面反光
+    const spec = ctx.createRadialGradient(-R * 0.18, -R * 0.34, 0, -R * 0.18, -R * 0.34, R * 0.42);
+    spec.addColorStop(0, "rgba(255,252,200,.34)");
+    spec.addColorStop(0.6, "rgba(255,250,180,.10)");
+    spec.addColorStop(1, "rgba(255,250,180,0)");
+    ctx.fillStyle = spec;
+    ctx.beginPath(); ctx.ellipse(-R * 0.18, -R * 0.34, R * 0.42, R * 0.20, -0.35, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,235,.55)";
+    ctx.beginPath(); ctx.ellipse(-R * 0.30, -R * 0.40, R * 0.075, R * 0.045, -0.5, 0, Math.PI * 2); ctx.fill();
+
+    // 9) 停驻提示：停住时外圈亮一下，猫看得出"它停下了"
+    if (paused) {
+      ctx.strokeStyle = "rgba(255,214,120,.62)";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(-R * 0.05, 0, R * 1.30 + Math.sin(t * 8) * 3, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+  };
+
   /* ---------- vseq：视频提取的 3 段新动画（快跑 fast / 东张西望 look / 坐下 sit） ----------
      只存"基准灰鼠" sprite sheet，运行时按花色亮度 LUT 着色成离屏画布（懒加载+节流缓存）。
      6 花色离线表会超包体预算（~5.9MB），故采用"1 张基准表 × 运行时 LUT 着色"，

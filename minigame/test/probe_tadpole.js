@@ -17,6 +17,8 @@ G.platform = {
 G.bounds = () => ({ x: 20, y: 96, w: 1160, h: 660 });
 require(path.join(ROOT, "js/config.js"))(G);
 require(path.join(ROOT, "js/prey.js"))(G);
+/* 探针用固定活动区做可复现断言；蝌蚪专用边界也钉到同一矩形，免得真实安全区把上沿拉到 6px。 */
+G.tadBounds = () => G.bounds();
 
 G.config = { targetType: "tadpole", preyCount: 1, tadCount: 3, difficulty: "normal", duration: 60, infinite: false, adaptive: true };
 G.session = { time: 0, stage: 1, adaptiveTier: 0, hits: 0, running: true,

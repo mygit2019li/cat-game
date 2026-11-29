@@ -178,7 +178,9 @@ module.exports = function (G) {
       if (th.decor === "pool") buildCreekData(S, W, H);
     }
     if (type === "pool") {
-      /* 第一版荧光：深色石板地 + 环境萤尘（微光点缓漂呼吸），不再轮换主题。 */
+      /* 暗夜荧光：石板地小虫 / 枯叶地瓢虫 / 木地板兔子共用一套场景骨架，只是地面画法与萤尘色调不同。 */
+      S.ffLadybug = G.config.ffMode === "ff-ladybug";
+      S.ffRabbit = G.config.ffMode === "ff-rabbit";
       S._groundSeed = Math.floor(rand(0, 1e9));
       S.poolMix = false;
       S.poolTheme = 0;
@@ -190,7 +192,8 @@ module.exports = function (G) {
       for (let i = 0; i < nd; i++) S.dust.push({
         x: rand(0, W), y: rand(0, H), r: rand(0.8, 2.2),
         ph: rand(0, Math.PI * 2), sp: rand(4, 12),
-        a: rand(0.10, 0.30), br: rand(0.5, 1.4)
+        a: rand(0.10, 0.30), br: rand(0.5, 1.4),
+        c: S.ffRabbit ? "255,214,130" : (S.ffLadybug ? "255,196,120" : "214,255,172")
       });
     }
     if (type === "frog") {
@@ -1794,10 +1797,190 @@ module.exports = function (G) {
     c2.fillStyle = vg2; c2.fillRect(0, 0, W, H);
   }
 
+  /* ---------- 荧光瓢虫场所：深色枯叶覆盖物地面（按 瓢虫1.mp4 逐帧取样） ----------
+     底色 #2a1c11；一层压一层的树皮碎块 + 大量细碎麦秸/松针（暖褐到浅沙色），
+     零星小石子。全部静态内容一次性画进离屏缓存，运行时只 drawImage。 */
+  function paintMulch(c2, W, H) {
+    const bg = c2.createLinearGradient(0, 0, W * 0.28, H);
+    bg.addColorStop(0, "#3b2918");
+    bg.addColorStop(0.45, "#2f2013");
+    bg.addColorStop(1, "#1d120a");
+    c2.fillStyle = bg; c2.fillRect(0, 0, W, H);
+
+    // 大块明暗斑：让地面不是一片死平
+    for (let i = 0; i < 26; i++) {
+      const x = rand(0, W), y = rand(0, H), r = rand(Math.min(W, H) * 0.08, Math.min(W, H) * 0.34);
+      const g = c2.createRadialGradient(x, y, 0, x, y, r);
+      const lite = Math.random() < 0.5;
+      g.addColorStop(0, lite ? "rgba(120,84,48,.13)" : "rgba(0,0,0,.20)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      c2.fillStyle = g;
+      c2.beginPath(); c2.ellipse(x, y, r, r * rand(0.5, 1.0), rand(0, 3.14), 0, Math.PI * 2); c2.fill();
+    }
+
+    // 树皮碎块：扁平多边形，深浅交错
+    const BARK = ["#3d2a19", "#46301c", "#2f2013", "#52381f", "#3a2717", "#5c4024", "#241708"];
+    for (let i = 0; i < Math.round(W * H / 2600); i++) {
+      const x = rand(0, W), y = rand(0, H);
+      const len = rand(10, 34), wid = rand(3, 9), ang = rand(0, Math.PI);
+      c2.save();
+      c2.translate(x, y); c2.rotate(ang);
+      c2.fillStyle = BARK[Math.floor(rand(0, BARK.length))];
+      c2.globalAlpha = rand(0.35, 0.8);
+      c2.beginPath();
+      c2.moveTo(-len / 2, -wid / 2);
+      c2.lineTo(len / 2, -wid / 2 + rand(-1.5, 1.5));
+      c2.lineTo(len / 2 + rand(-2, 2), wid / 2);
+      c2.lineTo(-len / 2 + rand(-2, 2), wid / 2 + rand(-1.5, 1.5));
+      c2.closePath(); c2.fill();
+      // 一侧受光边
+      c2.strokeStyle = "rgba(190,146,94,.16)"; c2.lineWidth = 0.8;
+      c2.beginPath(); c2.moveTo(-len / 2, -wid / 2); c2.lineTo(len / 2, -wid / 2); c2.stroke();
+      c2.restore();
+    }
+    c2.globalAlpha = 1;
+
+    // 细碎麦秸/松针：视频里最抢眼的质感，数量多、颜色从暖褐到浅沙
+    const STRAW = ["#6b4a2c", "#7d5834", "#8f6a41", "#5a3d24", "#a07a4c", "#4a321e", "#b08a58", "#c39a63", "#8a6238"];
+    const nStraw = Math.min(760, Math.round(W * H / 430));
+    for (let i = 0; i < nStraw; i++) {
+      const x = rand(0, W), y = rand(0, H);
+      const len = rand(6, 30);
+      // 大部分横向铺，少数斜插/竖插
+      const ang = Math.random() < 0.72 ? rand(-0.55, 0.55) : rand(0, Math.PI);
+      const dx = Math.cos(ang) * len / 2, dy = Math.sin(ang) * len / 2;
+      const bend = rand(-3, 3);
+      c2.strokeStyle = STRAW[Math.floor(rand(0, STRAW.length))];
+      c2.globalAlpha = rand(0.26, 0.78);
+      c2.lineWidth = rand(0.6, 1.9);
+      c2.lineCap = "round";
+      c2.beginPath();
+      c2.moveTo(x - dx, y - dy);
+      c2.quadraticCurveTo(x + bend, y + bend * 0.4, x + dx, y + dy);
+      c2.stroke();
+    }
+    c2.globalAlpha = 1;
+
+    // 几根弯曲小枝
+    for (let i = 0; i < Math.max(4, Math.round(W / 150)); i++) {
+      const x = rand(0, W), y = rand(0, H), len = rand(18, 46);
+      c2.strokeStyle = "rgba(88,60,34,.75)";
+      c2.lineWidth = rand(1.4, 2.6);
+      c2.lineCap = "round";
+      c2.beginPath();
+      c2.moveTo(x, y);
+      c2.quadraticCurveTo(x + rand(-12, 12), y + rand(-10, 10), x + rand(-len, len), y + rand(-len, len) * 0.5);
+      c2.stroke();
+    }
+
+    // 小石子
+    const STONE = ["#5c554a", "#6e6558", "#494238", "#7d7263"];
+    for (let i = 0; i < Math.round(W * H / 16000); i++) {
+      const x = rand(0, W), y = rand(0, H), r = rand(1.6, 4.6);
+      c2.fillStyle = STONE[Math.floor(rand(0, STONE.length))];
+      c2.globalAlpha = rand(0.35, 0.75);
+      c2.beginPath(); c2.ellipse(x, y, r, r * rand(0.55, 0.9), rand(0, 3.14), 0, Math.PI * 2); c2.fill();
+      c2.fillStyle = "rgba(255,240,210,.14)";
+      c2.beginPath(); c2.ellipse(x - r * 0.25, y - r * 0.25, r * 0.4, r * 0.24, 0, 0, Math.PI * 2); c2.fill();
+    }
+    c2.globalAlpha = 1;
+
+    // 中心一点暖光 + 四周压暗（视频里画面中心被玩具照亮，边缘很暗）
+    const warm = c2.createRadialGradient(W * 0.5, H * 0.46, 0, W * 0.5, H * 0.46, Math.max(W, H) * 0.60);
+    warm.addColorStop(0, "rgba(255,168,96,.10)");
+    warm.addColorStop(0.55, "rgba(150,86,40,.035)");
+    warm.addColorStop(1, "rgba(0,0,0,0)");
+    c2.fillStyle = warm; c2.fillRect(0, 0, W, H);
+    const vg2 = c2.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.16, W * 0.5, H * 0.5, Math.max(W, H) * 0.78);
+    vg2.addColorStop(0, "rgba(0,0,0,0)"); vg2.addColorStop(1, "rgba(0,0,0,.36)");
+    c2.fillStyle = vg2; c2.fillRect(0, 0, W, H);
+  }
+
+  /* ---------- 荧光兔子场所：深色木地板（按 兔子1.mp4 取样） ----------
+     底色约 #2e1b15 的深红褐，木纹细长、明暗过渡柔和，没有明显板缝；
+     横屏下木纹顺着长边走，加几道极淡的板缝和零星木节。全部静态内容一次性画进离屏缓存。 */
+  function paintWood(c2, W, H) {
+    const bg = c2.createLinearGradient(0, 0, W, H * 0.6);
+    bg.addColorStop(0, "#33201a");
+    bg.addColorStop(0.45, "#2a1a15");
+    bg.addColorStop(1, "#1f1210");
+    c2.fillStyle = bg; c2.fillRect(0, 0, W, H);
+
+    // 大块明暗：让地板不是一片死平
+    for (let i = 0; i < 22; i++) {
+      const x = rand(0, W), y = rand(0, H), r = rand(Math.min(W, H) * 0.12, Math.min(W, H) * 0.45);
+      const g = c2.createRadialGradient(x, y, 0, x, y, r);
+      const lite = Math.random() < 0.5;
+      g.addColorStop(0, lite ? "rgba(110,64,44,.14)" : "rgba(0,0,0,.22)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      c2.fillStyle = g;
+      c2.beginPath(); c2.ellipse(x, y, r, r * rand(0.4, 0.8), rand(0, 3.14), 0, Math.PI * 2); c2.fill();
+    }
+
+    // 木纹：顺着长边（横向）的长弧线，深浅交错、两端渐隐
+    const GRAIN = ["#1a0e0b", "#3a241c", "#4a2e22", "#241510", "#5a3a2a", "#2e1b15"];
+    const nGrain = Math.min(520, Math.round(W * H / 700));
+    for (let i = 0; i < nGrain; i++) {
+      const y = rand(0, H);
+      const x0 = rand(-W * 0.2, W * 0.9);
+      const len = rand(W * 0.08, W * 0.45);
+      const amp = rand(1.5, 7);
+      const ph = rand(0, Math.PI * 2);
+      c2.strokeStyle = GRAIN[Math.floor(rand(0, GRAIN.length))];
+      c2.globalAlpha = rand(0.10, 0.32);
+      c2.lineWidth = rand(0.5, 1.8);
+      c2.lineCap = "round";
+      c2.beginPath();
+      const seg = 5;
+      for (let k = 0; k <= seg; k++) {
+        const u = k / seg;
+        const x = x0 + len * u;
+        const yy = y + Math.sin(ph + u * rand(2.5, 4.5)) * amp + Math.sin(u * 9 + ph) * 0.6;
+        if (k) c2.lineTo(x, yy); else c2.moveTo(x, yy);
+      }
+      c2.stroke();
+    }
+    c2.globalAlpha = 1;
+
+    // 极淡的板缝：横向三条左右，几乎看不出，只给地板一点尺度感
+    for (let i = 0; i < 3; i++) {
+      const y = H * (0.22 + i * 0.30) + rand(-8, 8);
+      const g = c2.createLinearGradient(0, y - 3, 0, y + 3);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(0.5, "rgba(0,0,0,.28)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      c2.fillStyle = g; c2.fillRect(0, y - 3, W, 6);
+      c2.fillStyle = "rgba(120,70,48,.10)"; c2.fillRect(0, y + 3, W, 1.2);
+    }
+
+    // 零星木节
+    for (let i = 0; i < Math.max(3, Math.round(W / 260)); i++) {
+      const x = rand(0, W), y = rand(0, H), r = rand(5, 12);
+      c2.strokeStyle = "rgba(20,10,8,.45)";
+      c2.lineWidth = 1.2;
+      for (let k = 0; k < 3; k++) {
+        c2.beginPath(); c2.ellipse(x, y, r * (1 - k * 0.28), r * 0.55 * (1 - k * 0.28), 0, 0, Math.PI * 2); c2.stroke();
+      }
+      c2.fillStyle = "rgba(12,6,5,.55)";
+      c2.beginPath(); c2.ellipse(x, y, r * 0.22, r * 0.14, 0, 0, Math.PI * 2); c2.fill();
+    }
+
+    // 中心一点暖光 + 四周压暗（视频里画面被玩具照亮，边缘很暗）
+    const warm = c2.createRadialGradient(W * 0.5, H * 0.5, 0, W * 0.5, H * 0.5, Math.max(W, H) * 0.58);
+    warm.addColorStop(0, "rgba(255,190,120,.10)");
+    warm.addColorStop(0.55, "rgba(160,96,60,.035)");
+    warm.addColorStop(1, "rgba(0,0,0,0)");
+    c2.fillStyle = warm; c2.fillRect(0, 0, W, H);
+    const vg2 = c2.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.18, W * 0.5, H * 0.5, Math.max(W, H) * 0.80);
+    vg2.addColorStop(0, "rgba(0,0,0,0)"); vg2.addColorStop(1, "rgba(0,0,0,.40)");
+    c2.fillStyle = vg2; c2.fillRect(0, 0, W, H);
+  }
+
   function drawGroundLayer(ctx, theme) {
     const S = G.scene, W = S.W, H = S.H;
     const dpr = Math.min(G.platform.dpr || 2, 2);
-    const key = W + "x" + H + ":" + (S._groundSeed || 0) + ":" + theme;
+    const key = W + "x" + H + ":" + (S._groundSeed || 0) + ":" + theme + ":" +
+      (S.ffRabbit ? "wood" : (S.ffLadybug ? "mulch" : "stone"));
     let cache = groundCache[theme];
     if (!cache || cache.key !== key) {
       const mk = (typeof wx !== "undefined" && wx.createCanvas) ? () => wx.createCanvas() : () => document.createElement("canvas");
@@ -1807,7 +1990,9 @@ module.exports = function (G) {
       cv.width = Math.ceil(W * dpr); cv.height = Math.ceil(H * dpr);
       c2.setTransform(dpr, 0, 0, dpr, 0, 0);
       c2.clearRect(0, 0, W, H);
-      paintStone(c2, W, H, G.platform.S || 1);   // 第一版荧光：深色石板地
+      if (S.ffLadybug) paintMulch(c2, W, H);     // 荧光瓢虫：深色枯叶覆盖物地面
+      else if (S.ffRabbit) paintWood(c2, W, H);  // 荧光兔子：深色木地板
+      else paintStone(c2, W, H, G.platform.S || 1);   // 第一版荧光：深色石板地
       cache = groundCache[theme] = { cv, ctx: c2, key };
     }
     ctx.drawImage(cache.cv, 0, 0, W, H);
@@ -1825,7 +2010,7 @@ module.exports = function (G) {
       const x = ((d.x + t * d.sp) % (W + 40)) - 20;
       const y = d.y + Math.sin(t * 0.4 + d.ph) * 6;
       const a = d.a * (0.55 + 0.45 * Math.sin(t * d.br + d.ph * 2));
-      ctx.fillStyle = "rgba(214,255,172," + Math.max(0, a).toFixed(3) + ")";
+      ctx.fillStyle = "rgba(" + (d.c || "214,255,172") + "," + Math.max(0, a).toFixed(3) + ")";
       ctx.beginPath(); ctx.arc(x, y, d.r, 0, Math.PI * 2); ctx.fill();
     });
   }
@@ -2222,7 +2407,8 @@ module.exports = function (G) {
   const fx = {
     bubbles: [], dust: [], pollen: [], scales: [], sparks: [], ripples: [],
     trails: [], scorches: [], petals: [], paws: [], floats: [], ambientT: 0,
-    droplets: [], shockwaves: [], flash: 0, confetti: [], shower: []
+    droplets: [], shockwaves: [], flash: 0, confetti: [], shower: [], glows: [],
+    starTrail: []
   };
   G.fx = fx;
   const PUSH = (arr, o, cap) => { arr.push(o); if (arr.length > cap) arr.splice(0, arr.length - cap); };
@@ -2239,6 +2425,26 @@ module.exports = function (G) {
       edge: "rgba(120,70,0,.32)"
     }, 60);
   };
+  /* 荧光瓢虫的地面拖痕：不像小虫那样往上飘火星，而是一小团暖橙光留在枯叶上慢慢暗掉。
+     视频里瓢虫走过的地方会留下一条很淡的橙色光带。 */
+  G.ladybugTrail = (x, y) => {
+    PUSH(fx.glows, {
+      x: x + rand(-5, 5), y: y + rand(-3, 6),
+      r: rand(20, 32), life: rand(0.9, 1.5), max: 1.5,
+      c: Math.random() < 0.3 ? "255,206,140" : "255,150,64"
+    }, 46);
+  };
+  /* 荧光兔子跑动时身后撒的橙色小星：留在原地、轻轻闪烁、约 1s 内淡出。
+     视频里星星大小不一（大的约 10px、小的约 3px，592 宽），沿路径每隔一段落一颗。 */
+  G.rabbitTrail = (x, y) => {
+    PUSH(fx.starTrail, {
+      x: x + rand(-6, 6), y: y + rand(-6, 6),
+      r: Math.random() < 0.35 ? rand(7, 11) : rand(2.5, 6),
+      life: rand(0.75, 1.2), max: 1.2,
+      rot: rand(0, Math.PI * 2), tw: rand(5, 9), ph: rand(0, Math.PI * 2),
+      c: Math.random() < 0.3 ? "#FFD24A" : "#FFA63A"
+    }, 40);
+  };
 
   G.bubbleBurst = (x, y, n) => { for (let i = 0; i < n; i++) PUSH(fx.bubbles, { x: x + rand(-14, 14), y: y + rand(-10, 10), r: rand(3, 8), vy: rand(-70, -30), vx: rand(-20, 20), life: rand(0.5, 1) }, 60); };
   G.dustBurst = (x, y, n) => { for (let i = 0; i < n; i++) PUSH(fx.dust, { x, y, vx: rand(-55, 55), vy: rand(-60, -8), r: rand(3, 7), life: rand(0.4, 0.8) }, 60); };
@@ -2248,29 +2454,35 @@ module.exports = function (G) {
      只有命中瞬间出现，不做周边常驻星装饰。 */
   const RB_STAR_COLORS = ["#FF8A1E", "#2E9BFF", "#FFD21E", "#FF3B30", "#FFB03A", "#4FB8FF"];
   G.lightPop = (x, y, big, species) => {
-    const n = big ? 16 : 12;
+    const lady = species === "ladybug";
+    const bunny = species === "rabbit";          // 荧光兔子：视频结尾是一圈更大的橙/蓝大星星
+    const n = bunny ? 26 : (lady ? 20 : (big ? 16 : 12));
     for (let i = 0; i < n; i++) {
-      const a = rand(0, Math.PI * 2), sp = rand(95, big ? 320 : 255);
+      const a = rand(0, Math.PI * 2), sp = rand(95, bunny ? 380 : ((big || lady) ? 320 : 255));
       PUSH(fx.droplets, {
         x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(10, 55),
-        r: rand(10, big ? 24 : 18), life: rand(0.45, 0.80),
+        r: rand(10, bunny ? 30 : ((big || lady) ? 24 : 18)), life: rand(0.45, 0.80),
         star: true, rot: rand(0, Math.PI * 2), spin: rand(-3.5, 3.5),
         c1: RB_STAR_COLORS[i % RB_STAR_COLORS.length],
         edge: "rgba(78,32,8,.55)"
       }, 90);
     }
     // 随后散开的细碎小星（视频 21.2s 那一帧）
-    for (let i = 0; i < (big ? 12 : 9); i++) {
+    for (let i = 0; i < (bunny ? 22 : (lady ? 16 : (big ? 12 : 9))); i++) {
       const a = rand(0, Math.PI * 2), sp = rand(120, 330);
       PUSH(fx.droplets, {
         x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(0, 60),
-        r: rand(4.0, 8.0), life: rand(0.50, 0.90),
+        r: rand(4.0, bunny ? 12 : (lady ? 10 : 8.0)), life: rand(0.50, 0.90),
         star: true, rot: rand(0, Math.PI * 2), spin: rand(-5, 5),
         c1: RB_STAR_COLORS[(i + 2) % RB_STAR_COLORS.length],
         edge: "rgba(78,32,8,.40)"
       }, 90);
     }
-    fx.flash = Math.max(fx.flash, big ? 0.14 : 0.09);
+    if (lady || bunny) {
+      // 瓢虫被点中：身下那团暖橙光先炸开（视频里最后一秒的亮橙闪），再落星星
+      PUSH(fx.shockwaves, { x, y, r: 10, life: 0.45, speed: bunny ? 320 : 260, w: 26, color: bunny ? "rgba(255,200,110,.60)" : "rgba(255,176,96,.55)", glow: true }, 12);
+    }
+    fx.flash = Math.max(fx.flash, bunny ? 0.17 : ((big || lady) ? 0.14 : 0.09));
   };
   /* ---------- 换关特效：视频 15.0s 那一下是"满屏金色火花爆散" ---------- */
   G.goldShower = () => {
@@ -2615,6 +2827,8 @@ module.exports = function (G) {
       p.vy += 560 * d; p.vx *= 0.995;
       if (p.y > G.platform.H - 4 && p.vy > 0) return false;
     });
+    step(fx.glows, () => {});   // step 已统一扣 life；拖痕只淡出，不位移
+    step(fx.starTrail, () => {});   // 兔子星尾：留在原地，只淡出
     step(fx.shockwaves, (p, d) => {
       p.r += p.speed * d;
       p.w = Math.max(0.6, p.w - d * (p.glow ? 30 : 10));
@@ -2697,6 +2911,39 @@ module.exports = function (G) {
         ctx.fillStyle = gr;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 3.4, 0, Math.PI * 2); ctx.fill();
       }
+    });
+    ctx.globalAlpha = 1;
+    /* 瓢虫地面拖痕：贴地的一团团暖橙柔光，随 life 淡出（画在碎光之前，压在地面之上） */
+    fx.glows.forEach(p => {
+      const k = Math.max(0, p.life / (p.max || 1.7));
+      if (k <= 0) return;
+      ctx.globalAlpha = Math.min(1, k * 1.25);
+      const rg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+      rg.addColorStop(0, "rgba(" + p.c + "," + (0.22 * k).toFixed(3) + ")");
+      rg.addColorStop(0.55, "rgba(" + p.c + "," + (0.10 * k).toFixed(3) + ")");
+      rg.addColorStop(1, "rgba(" + p.c + ",0)");
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    /* 兔子星尾：橙色五角星留在跑过的位置，轻轻闪烁、约 1s 淡出（画在碎光之前、地面之上） */
+    fx.starTrail.forEach(p => {
+      const k = Math.max(0, p.life / (p.max || 1.2));
+      if (k <= 0) return;
+      const tw = 0.75 + 0.25 * Math.sin((p.max - p.life) * p.tw + p.ph);
+      ctx.globalAlpha = Math.min(1, k * 1.3) * tw;
+      const rot = p.rot + (1 - k) * 0.6;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const ang = rot + i * Math.PI / 5 - Math.PI / 2;
+        const rr = (i % 2 ? 0.44 : 1) * p.r * (0.8 + 0.2 * k);
+        const px = p.x + Math.cos(ang) * rr, py = p.y + Math.sin(ang) * rr;
+        if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = p.c; ctx.fill();
+      ctx.strokeStyle = "rgba(140,70,0,.35)";
+      ctx.lineWidth = Math.max(0.8, p.r * 0.12); ctx.stroke();
     });
     ctx.globalAlpha = 1;
     /* 光爆碎点：发光小球（黄绿=暗夜荧光默认，泳池金橙水花走逐粒自带色） */

@@ -169,13 +169,15 @@ initDebug();
 const HIT_UNIT = { fish: "条", butterfly: "只", mouse: "只", laser: "个", pool: "只", tadpole: "只" };
 const HIT_NOUN = { fish: "小鱼", butterfly: "蝴蝶", mouse: "老鼠", laser: "光点", pool: "荧光虫", tadpole: "小蝌蚪" };
 /* 兔子场所命中碎屑主色（黄色本体） */
-const POOL_SPARK = { firefly: "#ffe479" };
+const POOL_SPARK = { firefly: "#ffe479", ladybug: "#ffd25a", rabbit: "#ffb340" };
 G.shareResult = () => {
   const R = G.result || {};
   const hits = Number(R.hits) || 0;
   const type = (G.config && G.config.targetType) || "fish";
   const unit = HIT_UNIT[type] || "只";
-  const noun = HIT_NOUN[type] || "猎物";
+  const noun = (type === "pool" && G.config.ffMode === "ff-ladybug") ? "荧光瓢虫"
+    : (type === "pool" && G.config.ffMode === "ff-rabbit") ? "荧光兔子"
+    : (HIT_NOUN[type] || "猎物");
   // 评级本身带感叹号（"捕猎大师！"），再套一层「」会显得叠字，去掉尾部标点
   const rating = String(R.title || "").replace(/[!！。.、\s]+$/, "");
   const infinite = !!G.config.infinite;
@@ -251,6 +253,8 @@ G.platform.initShare(() => ({
 G.startGame = () => {
   G.stopSummonMusic();   // 召唤语音不串进对局
   if (G.stopLadybugLoop) G.stopLadybugLoop();   // 上一局的瓢虫循环不要带进新一局
+  if (G.stopRabbitLoop) G.stopRabbitLoop();     // 上一局的兔子循环同理
+  if (G.stopFireflyMoveLoop) G.stopFireflyMoveLoop();
   if (G.stopMouseSqueak) G.stopMouseSqueak();
   G.ensureAudio();
   // 青蛙跳：进局先把两段蛙鸣预取好，第一声"呱"就不用等下载
@@ -272,6 +276,7 @@ G.startGame = () => {
   G.uiFX.stagePop = 0; G.ui.hudDimT = 0;
   // 鱼玩法：海域由背景选择层决定（水草森林 / 泳池追鱼，左右滑动切换、跨局记忆）
   S.sea = G.config.targetType === "fish" ? (G.SEA_THEMES.find(t => t.key === G.currentBg()) || G.SEA_THEMES[0]) : null;
+  if (G.resetSharkAppear) G.resetSharkAppear();   // 新一局鲨鱼出场音不受上一局限流影响
   G.buildScene(G.config.targetType);
   G.fx.clear();
   G.buildPreys();
@@ -305,6 +310,12 @@ function beginPlay() {
   G.screen = "playing"; // Use direct assignment to avoid repeated calls during transition
   G.nextScreen = null;
   G.transitionT = 0;
+  /* 水草森林：开局鱼直接在屏内落位（不走 warpIn），若其中有鲨鱼，倒计时结束后补播出场音乐 */
+  if (G.config.targetType === "fish" && G.session.sea && G.session.sea.key === "kelp" &&
+      G.playSharkAppear && (G.preys || []).some(p => p && p.type === "fish" && p.species &&
+        p.species.key === "shark" && p.vanishT <= 0)) {
+    setTimeout(() => { if (G.session.running && !G.session.paused) G.playSharkAppear(); }, 450);
+  }
 }
 
 /* ================= 模式选择弹层（拥有多套模式的玩法专用） =================
@@ -367,6 +378,8 @@ G.backToPick = () => {
   if (G.uiFX) G.uiFX.stagePop = 0;
   if (G.stopMouseSqueak) G.stopMouseSqueak();
   if (G.stopLadybugLoop) G.stopLadybugLoop();
+  if (G.stopRabbitLoop) G.stopRabbitLoop();
+  if (G.stopFireflyMoveLoop) G.stopFireflyMoveLoop();
   if (G.fx && G.fx.clear) G.fx.clear();
   if (G.clearPreys) G.clearPreys();
   G.platform.keepScreen(false);
@@ -721,7 +734,9 @@ function onHit(x, y, prey) {
     }
   } else if (isPool) {
     // 荧光小虫被拍散：一小把暖金色碎光 + 两点冷色，配一声低频 pop + 高频 shimmer 的星爆音。
-    G.lightPop(prey.x, prey.y, holding || S.combo >= 5, prey.species);
+    // 荧光瓢虫：参考视频里点中就炸成一簇彩色五角星 + 暖橙闪光，命中即放大档。
+    const ladyMode = G.config.ffMode === "ff-ladybug";
+    G.lightPop(prey.x, prey.y, ladyMode || holding || S.combo >= 5, prey.species);
     if (G.playFireflyHit) G.playFireflyHit(prey.species);
   } else if (isLaser) {
     G.sparkBurst(x, y, "#ff5252", 8);
@@ -1100,7 +1115,8 @@ function loop() {
       if (ci !== lastInt && ci > 0) {
         lastInt = ci;
         if (G.playCountdownTick) G.playCountdownTick(ci);
-        else if (!(G.quietMouseRoom && G.quietMouseRoom())) G.playTick();   // 室内捕鼠局：倒计时也不出声
+        else if (!(G.quietMouseRoom && G.quietMouseRoom()) &&
+                 !(G.quietFireflyMode && G.quietFireflyMode())) G.playTick();   // 室内捕鼠/暗夜荧光：倒计时也不出声
       }
       if (countT <= 0) beginPlay();
     }
@@ -1142,6 +1158,9 @@ function loop() {
   if (G.updateMouseSqueak) G.updateMouseSqueak();
   // 荷塘荷叶的缓慢漂移 / 沉浮（结算页背景也继续漂，不是静止贴图）
   if (G.updateLadybugLoop) G.updateLadybugLoop();
+  if (G.updateRabbitLoop) G.updateRabbitLoop();
+  // 暗夜荧光移动音：有活着的荧光虫就循环，暂停/结算即停
+  if (G.updateFireflyMoveLoop) G.updateFireflyMoveLoop();
   // 荷塘荷叶的缓慢漂移 / 沉浮（结算页背景也继续漂，不是静止贴图）
   if (G.scene && G.scene.type === "frog" && G.padsUpdate) G.padsUpdate(dt, t);
   G.fx.update(dt, t);

@@ -23,7 +23,7 @@ module.exports = function (G) {
     tadStyle: "ink",         // 蝌蚪造型：ink 墨影（圆头大眼） / line 线条
     tadCount: 1,             // 蝌蚪数量：单条=1 固定单条 / 多条=3 按阶段 1→2→3 动态增减（二级卡页两档）
     frogMode: "frog",        // 青蛙卡内的玩法切换：frog=青蛙跳跳 / tadpole=蝌蚪快跑
-    ffMode: "ff-walk",       // 暗夜荧光卡内节奏：ff-walk=荧光漫步 / ff-dash=急爬追光
+    ffMode: "ff-walk",       // 暗夜荧光卡内节奏：ff-walk=荧光漫步 / ff-dash=急爬追光 / ff-ladybug=荧光瓢虫 / ff-rabbit=荧光兔子
     ffCount: 1,              // 暗夜荧光数量：二级页面可增减（1–7 只，默认 1）
     bflyMode: "bf-garden",   // 蝴蝶卡内花色：bf-garden=花园彩蝶 / bf-white=素白蝴蝶
     laserMode: "lz-classic", // 激光卡内节奏：lz-classic=经典红点 / lz-swift=疾速红点
@@ -195,10 +195,12 @@ module.exports = function (G) {
       targetByKey: { frog: "frog", tadpole: "tadpole" }
     },
     pool: {
-      title: "暗夜荧光玩法", sub: "夜里的石板地，荧光小虫慢慢爬", step: "01 看玩法  /  02 开始",
+      title: "暗夜荧光玩法", sub: "夜里的地面，小虫慢慢爬、兔子飞快跳", step: "01 看玩法  /  02 开始",
       configKey: "ffMode", countKey: "ffCount",
       cards: [
-        { key: "ff-walk", name: "暗夜荧光", desc: "石板地 · 荧光小虫" }
+        { key: "ff-walk", name: "暗夜荧光", desc: "石板地 · 荧光小虫" },
+        { key: "ff-ladybug", name: "荧光瓢虫", desc: "枯叶地 · 红壳夜行" },
+        { key: "ff-rabbit", name: "荧光兔子", desc: "木地板 · 星尾飞跳" }
       ]
     },
     butterfly: {
@@ -463,7 +465,13 @@ module.exports = function (G) {
     frog:  { 1: "阶段① 荷叶慢跳", 2: "阶段② 跨叶远跳", 3: "阶段③ 连跳追击",
              4: "阶段④ 荷叶变阵" }
   };
-  G.stageName = (n) => (STAGE_NAME[G.config.targetType] || STAGE_NAME.fish)[n];
+  const LADYBUG_STAGE_NAME = { 1: "阶段① 枯叶初醒", 2: "阶段② 红壳夜行", 3: "阶段③ 瓢虫狂奔" };
+  const RABBIT_STAGE_NAME = { 1: "阶段① 木地板初醒", 2: "阶段② 星尾飞跳", 3: "阶段③ 兔子狂奔" };
+  G.stageName = (n) => {
+    if (G.config.targetType === "pool" && G.config.ffMode === "ff-ladybug") return LADYBUG_STAGE_NAME[n] || STAGE_NAME.pool[n];
+    if (G.config.targetType === "pool" && G.config.ffMode === "ff-rabbit") return RABBIT_STAGE_NAME[n] || STAGE_NAME.pool[n];
+    return (STAGE_NAME[G.config.targetType] || STAGE_NAME.fish)[n];
+  };
 
   /* 激光三阶段：甩动 → 停住（主要命中窗口）→ 再甩 */
   G.LASER_PARAMS = {
@@ -538,8 +546,31 @@ module.exports = function (G) {
   G.FF_TOYS = [
     { key: "dog",     name: "荧光小狗", w: 1, spd: 0.94, fastP: -0.06, gait: 1.15, flare: 1.25, size: 1.06 },
     { key: "mouse",   name: "荧光老鼠", w: 1, spd: 1.12, fastP: 0.10,  gait: 0.92, flare: 0.95, size: 0.98 },
-    { key: "ladybug", name: "荧光瓢虫", w: 1, spd: 0.86, fastP: -0.02, gait: 0.80, flare: 0.70, size: 0.92 }
+    { key: "ladybug", name: "荧光瓢虫", w: 1, spd: 0.90, fastP: 0.02,  gait: 0.90, flare: 0.60, size: 1.30 }
   ];
+  /* 荧光瓢虫（参考视频 瓢虫1.mp4 逐帧测量）：红壳黄足，在枯叶覆盖物上慢慢爬。
+     · 速度约为屏幕高的 10%/s，走走停停：走 1.4–3.2s、停 0.7–1.4s；
+     · 段内方向基本笔直（夹角中位 <6°），只在停顿时小幅度调头；
+     · 腹下暖橙光晕一直亮着，身后拖一条很淡的暖光；被点中炸成一簇彩色五角星。
+     数值沿用 updateFirefly 的字段：slow/fast px/s、gait 走段时长、pause 停顿基准、
+     tele 自发换位间隔、turnMax/turnJit 控制转向幅度（瓢虫比小虫更"一根筋"）。 */
+  G.FF_LADYBUG = {
+    1: { slow: 58, fast: 100, gait: [1.80, 3.40], fastP: 0.10, pulse: 1.5, flare: [2.8, 4.0], tele: [14, 20], pause: 1.00, pauseMax: 1.25, turnMax: 0.20, turnJit: 0.12 },
+    2: { slow: 70, fast: 120, gait: [1.60, 3.10], fastP: 0.14, pulse: 1.7, flare: [2.4, 3.4], tele: [12, 17], pause: 0.90, pauseMax: 1.15, turnMax: 0.24, turnJit: 0.16 },
+    3: { slow: 84, fast: 145, gait: [1.40, 2.80], fastP: 0.18, pulse: 1.9, flare: [2.0, 3.0], tele: [10, 14], pause: 0.80, pauseMax: 1.05, turnMax: 0.30, turnJit: 0.22 }
+  };
+  /* 荧光兔子（参考视频 兔子1.mp4 逐帧测量）：黄身橙腹的玩具兔在深色木地板上飞跳。
+     · 单段冲刺约 340px/s（592×1280），是瓢虫的 2.8 倍；每段 1.2–1.5s 跑约 76% 屏宽，
+       然后停约 1.8s 让猫拍；段内会大弧度转向（上 → 左上 → 左下），不是直线；
+     · 耳朵静止时贴在身侧，起跳后向外甩开、翻出蓝青内侧，再向后拖；
+     · 身后一路撒橙色小星，停下就没有；被点中炸出一圈橙黄 + 蓝色大星星。
+     横屏 844×390 下按同一比例折算：slow/fast 为冲刺巡航/峰值，fastP 拉满让每段都是跳；
+     gait 走段 ×1.5(WALK_K) ≈ 1.2–1.65s，pause ≈ 1.6–1.9s；turnMax 放大允许弧线转向。 */
+  G.FF_RABBIT = {
+    1: { slow: 150, fast: 205, gait: [0.80, 1.10], fastP: 0.85, pulse: 2.2, flare: [2.6, 3.8], tele: [16, 22], pause: 1.55, pauseMax: 1.85, turnMax: 0.70, turnJit: 0.55 },
+    2: { slow: 175, fast: 235, gait: [0.72, 1.00], fastP: 0.85, pulse: 2.4, flare: [2.2, 3.2], tele: [14, 19], pause: 1.40, pauseMax: 1.70, turnMax: 0.80, turnJit: 0.65 },
+    3: { slow: 200, fast: 265, gait: [0.64, 0.90], fastP: 0.85, pulse: 2.6, flare: [1.8, 2.8], tele: [12, 16], pause: 1.25, pauseMax: 1.55, turnMax: 0.90, turnJit: 0.75 }
+  };
   G.POOL_PARAMS = {
     1: { hold: [0.55, 0.9], dart: [0.65, 1.1],  tele: 0.05 },
     2: { hold: [0.4, 0.68], dart: [0.42, 0.8],  tele: 0.12 },
