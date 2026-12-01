@@ -18,7 +18,10 @@ module.exports = (G) => {
     }
   };
 
-  /* 提交：POST 到 Server酱，标题固定、正文带上玩家原话 + 本局信息，方便对上下文 */
+  /* 提交：POST 到 Server酱，标题固定、正文带上玩家原话 + 本局信息，方便对上下文。
+     注意区分两层失败：
+     ① fail 回调 = 网络层失败（最常见：真机未配 request 合法域名 / 关闭了"不校验合法域名"）
+     ② success 但返回 code≠0 = Server酱业务失败（如免费版每日 5 条超限、Key 无效） */
   const send = (text) => {
     if (!SEND_KEY) { toast("感谢反馈！（推送Key未配置）", "none", 2400); return; }
     if (typeof wx === "undefined" || typeof wx.request !== "function") return;
@@ -31,10 +34,32 @@ module.exports = (G) => {
         method: "POST",
         header: { "content-type": "application/x-www-form-urlencoded" },
         data: { title: "猫咪小游戏 · 意见反馈", desp },
-        success: () => toast("已收到，谢谢反馈！", "success"),
-        fail: () => toast("发送失败，请再试一次", "none")
+        success: (res) => {
+          const d = res.data || {};
+          if (res.statusCode === 200 && d.code === 0) { toast("已收到，谢谢反馈！", "success"); return; }
+          console.warn("[feedback] Server酱业务失败:", res.statusCode, JSON.stringify(d));
+          if (String(d.message || "").indexOf("条数") >= 0 || d.code === 201) {
+            toast("今日反馈次数已达上限，明天再试~", "none", 2600);
+          } else {
+            toast("发送失败(" + res.statusCode + ")", "none", 2600);
+          }
+        },
+        fail: (err) => {
+          const msg = (err && err.errMsg) || "";
+          console.warn("[feedback] 请求失败:", msg);
+          if (msg.indexOf("domain") >= 0 || msg.indexOf("url") >= 0) {
+            /* 真机最常见：request 合法域名没配 */
+            toast("发送失败：需在小程序后台配置推送域名", "none", 3200);
+          } else if (msg.indexOf("timeout") >= 0) {
+            toast("网络超时，请再试一次", "none", 2600);
+          } else {
+            toast("发送失败，请检查网络", "none", 2600);
+          }
+        }
       });
-    } catch (e) {}
+    } catch (e) {
+      console.warn("[feedback] 发送异常:", e && e.message);
+    }
   };
 
   /* 入口：原生弹窗带输入框（canvas 里做文字输入不现实，原生键盘体验也更好）。

@@ -4431,27 +4431,18 @@ module.exports = function (G) {
        图标沿用二级页胶囊返回键(backPill)的 ‹ 箭头画法，保证同一套视觉语言。
        内部分组（箭头 + 间距 + 文字）按实测文字宽整体居中——齿轮换成细线箭头后视觉重量变轻，
        左对齐会显得内容贴边、右侧空出一大块。 */
-    /* 「意见反馈」小入口：按钮行下方的居中小胶囊（横竖屏共用，位置略有差异）。
-       裸文字在亮色/深色场景上都可能看不清，改成与左上角「返回」胶囊同一套
-       视觉语言：半透明白底 + 描边 + 深青文字，任何背景都可读。 */
-    /* 「意见反馈」小入口：按钮行下方的居中文字链（横竖屏共用，位置略有差异）。
-       不同页面背景深浅不同，文字颜色按场景自适应：暗室(laser)/暗夜萤光(pool)/
-       深格纹(plaid)/粮仓(swarm) 等深色页用白字，浅色页用墨灰字 + 白描边兜底。
-       热区比文字大一圈，点按弹原生输入框（feedback.js）。 */
-    const feedbackLink = (fy) => {
-      const S = G.scene || {};
-      const darkPage = S.dark || S.type === "pool" ||
-        (S.type === "mouse" && (S.mouseBg === "plaid" || S.mouseBg === "swarm"));
-      // 浅色页用近黑 C.ink（ink3 太浅，海底等中色调背景上看不清），深色页用白字
-      const col = darkPage ? "rgba(255,255,255,.95)" : C.ink;
-      ctx.save();
-      ctx.font = "12px sans-serif";
-      const lab = "意见反馈";
-      const fw = ctx.measureText(lab).width;
-      if (!darkPage) { ctx.shadowColor = "rgba(255,255,255,.95)"; ctx.shadowBlur = 6; }
-      text(lab, W / 2, fy, "12px sans-serif", col);
-      ctx.restore();
-      btn(W / 2 - fw / 2 - 14, fy - 10, fw + 28, 22, () => G.openFeedback());
+    /* 「意见反馈」按钮：紧跟左上角「返回」胶囊右侧，同高同款（半透明白底 + 描边 +
+       深青文字）。原来放底部小文字链，但热区小、部分机型难点中；做成 34px 高的
+       胶囊按钮后热区大、位置固定，任何背景上都可读。 */
+    const feedbackPill = () => {
+      ctx.font = "13px sans-serif";
+      const fbw = Math.ceil(ctx.measureText("意见反馈").width) + 28;
+      const x = safe.left + 6 + 96 + 8, y = safe.top + 10, w = fbw, h = 34;
+      ctx.fillStyle = "rgba(255,255,255,.94)";
+      ctx.strokeStyle = C.line; ctx.lineWidth = 1.2;
+      G.rr(ctx, x, y, w, h, h / 2); ctx.fill(); ctx.stroke();
+      text("意见反馈", x + w / 2, y + h / 2 + 1, "13px sans-serif", C.tealDeep);
+      btn(x, y, w, h, () => G.openFeedback());
     };
     {
       const sw = 96, sh = 34, sx = safe.left + 6, sy = safe.top + 10;
@@ -4474,6 +4465,7 @@ module.exports = function (G) {
       ctx.restore();
       text(lab, gx + arrowW + gap + tw / 2, acy + 1, "13px sans-serif", C.tealDeep);
       btn(sx, sy, sw, sh, () => G.backToPick());
+      feedbackPill();
     }
     if (land) {
       const edgeL = safe.left + 24, edgeR = W - safe.right - 24;
@@ -4552,8 +4544,6 @@ module.exports = function (G) {
       G.rr(ctx, x4, by, bw, 46, 14); ctx.fill(); ctx.stroke();
       text("返回首页", x4 + bw / 2, by + 23, "17px sans-serif", C.ink);
       btn(x4, by, bw, 46, () => { G.switchScreen("home"); G.clearPreys(); });
-      // 横屏：文字链放在按钮行下方居中（纯文字不占高度，不会被底边裁掉）
-      feedbackLink(H - safe.bottom - 7);
     } else {
       const modeLabel = modeName ? "本局结束 · " + modeName : "本局结束";
       const pTitleY = safe.top + innerH * 0.09;
@@ -4621,8 +4611,6 @@ module.exports = function (G) {
       G.rr(ctx, rx, by4, bw2, bh2, 14); ctx.fill(); ctx.stroke();
       text("返回首页", rx + bw2 / 2, by4 + bh2 / 2, "17px sans-serif", C.ink);
       btn(rx, by4, bw2, bh2, () => { G.switchScreen("home"); G.clearPreys(); });
-      // 竖屏：2×2 按钮下缘 ≈ H-safe.bottom-26，文字链放其下方居中
-      feedbackLink(H - safe.bottom - 11);
     }
   };
 

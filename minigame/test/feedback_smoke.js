@@ -7,7 +7,7 @@ function makeWx(overrides) {
   const calls = { modal: null, request: [], toasts: [] };
   const wx = {
     showModal(o) { calls.modal = o; o.success && o.success({ confirm: !!overrides.confirm, content: overrides.content }); },
-    request(o) { calls.request.push(o); o.success && o.success({}); },
+    request(o) { calls.request.push(o); o.success && o.success({ statusCode: 200, data: { code: 0, error: "SUCCESS" } }); },
     showToast(o) { calls.toasts.push(o.title); }
   };
   return { wx, calls };
@@ -60,6 +60,34 @@ runCase("空内容", { confirm: true, content: "   " }, (calls) => {
   assert(reqs[0].url.includes(".send"), "请求 URL 应指向 Server酱 send 接口");
   delete global.wx;
   console.log("PASS: 模块内Key直接发送");
+})();
+
+/* 5. Server酱业务失败（如每日超限）→ 提示上限，不误报"已收到" */
+(() => {
+  const { wx, calls } = makeWx({ confirm: true, content: "hi" });
+  wx.request = (o) => o.success({ statusCode: 200, data: { code: 201, message: "超过今日发送5条" } });
+  global.wx = wx;
+  const G2 = { result: {} };
+  require(path.join(__dirname, "..", "js", "feedback.js"))(G2);
+  G2.openFeedback();
+  assert(calls.toasts.some(t => t.includes("上限")), "无超限提示");
+  delete global.wx;
+  console.log("PASS: 业务失败提示");
+})();
+
+/* 6. 网络层失败（域名未配置）→ 给出配置域名的具体提示 */
+(() => {
+  const { wx } = makeWx({ confirm: true, content: "hi" });
+  const toasts = [];
+  wx.showToast = (o) => toasts.push(o.title);
+  wx.request = (o) => o.fail({ errMsg: "request:fail url not in domain list" });
+  global.wx = wx;
+  const G2 = { result: {} };
+  require(path.join(__dirname, "..", "js", "feedback.js"))(G2);
+  G2.openFeedback();
+  assert(toasts.some(t => t.includes("配置推送域名")), "无域名配置提示");
+  delete global.wx;
+  console.log("PASS: 域名失败提示");
 })();
 
 console.log("ALL PASS");
