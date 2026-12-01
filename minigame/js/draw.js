@@ -172,39 +172,105 @@ module.exports = function (G) {
     ctx.stroke();
   };
 
-  /* ---------- 小银鱼（鱼群巡游：参考图的"彗星"小鱼——亮头 + 长拖尾光迹，设计空间 120×72） ----------
-     头部小亮核 + 向后拖长的渐隐尾迹（带轻微摆动曲线），纯扁平、无鳍无眼细节（远看就是光点彗星） */
+  /* ---------- 小银鱼（鱼群巡游，设计空间 120×72，头朝右） ----------
+     2026-11-30 重画：原来是一颗亮头 + 拖尾光迹的"彗星"，远看不出是鱼。
+     现在画成真正的远洋小群鱼（沙丁鱼/银汉鱼式）：
+       · 流线纺锤体：吻尖、背部在体中段最高、往尾柄急收；叉形尾鳍绕尾柄摆动；
+       · 白腹鲱式反荫蔽：深色背（accent）→ 银色体侧（body）→ 亮白腹（belly），竖向渐变裁在身体里；
+       · 背鳍 / 臀鳍小而向后掠，胸鳍半透明并随游速扑动；
+       · 眼（眼白 + 深瞳 + 高光）、鳃盖弧、侧线、几道鳞光——在 47px 宽下仍能读出"这是鱼"。
+     颜色全部来自 speciesColors（body/belly/fin/accent），游动节奏沿用 wagDur（小鱼摆得更快）。 */
   D.minnow = (ctx, p, c, t) => {
-    const tint = c.body || "#aebfc9";
-    // 长拖尾：从头部向后渐隐的彗尾（带正弦弯），透明度沿程衰减
-    const wag = Math.sin(t * Math.PI * 2 / Math.max(p.wagDur || 0.5, 0.08) + p.phase) * 6;
-    const tg = ctx.createLinearGradient(78, 0, 4, 0);
-    tg.addColorStop(0, "rgba(255,255,255,.92)");
-    tg.addColorStop(0.35, "rgba(230,245,255,.55)");
-    tg.addColorStop(1, "rgba(215,238,255,.05)");
-    ctx.fillStyle = tg;
+    const CY = 36, PED = 30;                                  // 体轴 / 尾柄 x
+    const body = c.body || "#aebfc9", belly = c.belly || "#eef6fa", fin = c.fin || "#8fadb8", accent = c.accent || "#4a7086";
+    // 背色再压深一档：深海里靠"深背 / 银侧 / 白腹"三段反差才读得出鱼形
+    const hx = (s) => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
+    const mix = (a, b, k) => { const A = hx(a), B = hx(b); return "rgb(" + A.map((v, i) => Math.round(v + (B[i] - v) * k)).join(",") + ")"; };
+    const back = mix(accent, "#10233a", 0.55);
+    const beat = t * Math.PI * 2 / Math.max((p.wagDur || 0.5) * 0.62, 0.1) + (p.phase || 0);
+    const wag = Math.sin(beat) * 0.34;                        // 尾鳍摆角（弧度）
+    const flap = 0.25 + 0.45 * Math.sin(beat * 1.3 + 1.1);    // 胸鳍扑动
+    // 身体轮廓：吻尖 → 背峰在体中段 → 尾柄急收 → 腹部对称
+    const bodyPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(114, CY);
+      ctx.bezierCurveTo(108, CY - 6.5, 92, CY - 12, 72, CY - 12);
+      ctx.bezierCurveTo(54, CY - 12, 40, CY - 6.5, PED, CY - 3);
+      ctx.lineTo(PED, CY + 3);
+      ctx.bezierCurveTo(40, CY + 6.5, 54, CY + 12, 72, CY + 12);
+      ctx.bezierCurveTo(92, CY + 12, 108, CY + 6.5, 114, CY);
+      ctx.closePath();
+    };
+    // 叉形尾鳍：绕尾柄摆动，两叶尖、中间凹
+    ctx.save();
+    ctx.translate(PED, CY); ctx.rotate(wag);
+    ctx.fillStyle = fin; ctx.globalAlpha = 0.92;
     ctx.beginPath();
-    ctx.moveTo(74, 31);
-    ctx.quadraticCurveTo(40, 30 + wag * 0.4, 4, 33 + wag);
-    ctx.quadraticCurveTo(40, 42 + wag * 0.4, 74, 41);
+    ctx.moveTo(1, -3);
+    ctx.quadraticCurveTo(-12, -9, -24, -17);
+    ctx.quadraticCurveTo(-15, -5, -13, 0);
+    ctx.quadraticCurveTo(-15, 5, -24, 17);
+    ctx.quadraticCurveTo(-12, 9, 1, 3);
     ctx.closePath(); ctx.fill();
-    // 头部亮核（小杏仁身，微亮）
-    const bg = ctx.createLinearGradient(0, 24, 0, 48);
-    bg.addColorStop(0, "#f4fbff");
-    bg.addColorStop(1, tint);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = "rgba(255,255,255,.28)"; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.moveTo(-2, -2.5); ctx.lineTo(-21, -15); ctx.moveTo(-2, 2.5); ctx.lineTo(-21, 15); ctx.stroke();
+    ctx.restore();
+    // 背鳍（小、后掠）与臀鳍：画在身体后面，露出一点边
+    ctx.fillStyle = fin; ctx.globalAlpha = 0.95;
+    ctx.beginPath();
+    ctx.moveTo(78, CY - 11);
+    ctx.quadraticCurveTo(66, CY - 20, 52, CY - 15);
+    ctx.quadraticCurveTo(60, CY - 11.5, 64, CY - 10.5);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(58, CY + 11);
+    ctx.quadraticCurveTo(52, CY + 17, 42, CY + 13);
+    ctx.quadraticCurveTo(48, CY + 10, 50, CY + 9);
+    ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1;
+    // 身体：白腹鲱式反荫蔽（深背 → 银侧 → 白腹），竖向渐变裁进轮廓
+    const bg = ctx.createLinearGradient(0, CY - 12, 0, CY + 12);
+    bg.addColorStop(0, back);
+    bg.addColorStop(0.24, back);
+    bg.addColorStop(0.46, body);
+    bg.addColorStop(0.64, body);
+    bg.addColorStop(1, belly);
     ctx.fillStyle = bg;
-    ctx.beginPath();
-    ctx.moveTo(88, 36);
-    ctx.quadraticCurveTo(80, 26, 68, 27);
-    ctx.quadraticCurveTo(60, 29, 58, 36);
-    ctx.quadraticCurveTo(60, 43, 68, 45);
-    ctx.quadraticCurveTo(80, 46, 88, 36);
-    ctx.closePath(); ctx.fill();
-    // 头前亮点 + 小黑眼
-    ctx.fillStyle = "rgba(255,255,255,.9)";
-    ctx.beginPath(); ctx.arc(80, 33, 3, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#25344d";
-    ctx.beginPath(); ctx.arc(82, 32.5, 1.5, 0, Math.PI * 2); ctx.fill();
+    bodyPath(); ctx.fill();
+    ctx.save();
+    bodyPath(); ctx.clip();
+    // 背脊一道水光 + 体侧鳞光 + 侧线
+    const sheen = ctx.createLinearGradient(0, CY - 4, 0, CY + 3);
+    sheen.addColorStop(0, "rgba(255,255,255,.26)");
+    sheen.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = sheen; ctx.fillRect(PED, CY - 4, 114 - PED, 7);
+    ctx.strokeStyle = "rgba(255,255,255,.30)"; ctx.lineWidth = 0.8;
+    for (let i = 0; i < 4; i++) {
+      const sx = 84 - i * 11;
+      ctx.beginPath(); ctx.arc(sx, CY + 1, 6, -1.1, 1.1); ctx.stroke();
+    }
+    ctx.strokeStyle = accent; ctx.globalAlpha = 0.35; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(100, CY + 0.5); ctx.lineTo(34, CY + 0.5); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    // 胸鳍：半透明，随游速扑动
+    ctx.save();
+    ctx.translate(86, CY + 3); ctx.rotate(flap);
+    ctx.fillStyle = fin; ctx.globalAlpha = 0.6;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-12, 6, -16, 12); ctx.quadraticCurveTo(-6, 10, 2, 4); ctx.closePath(); ctx.fill();
+    ctx.restore(); ctx.globalAlpha = 1;
+    // 鳃盖弧
+    ctx.strokeStyle = accent; ctx.globalAlpha = 0.5; ctx.lineWidth = 1.1; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(94, CY - 6); ctx.quadraticCurveTo(99, CY, 94, CY + 6); ctx.stroke();
+    ctx.globalAlpha = 1;
+    // 眼：眼白 + 深瞳 + 高光（小鱼眼睛占比大一点，47px 宽下仍是清楚的"黑点"）
+    ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.beginPath(); ctx.arc(103, CY - 3.2, 3.6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#17262f"; ctx.beginPath(); ctx.arc(103.6, CY - 3.2, 2.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(104.4, CY - 4.0, 0.9, 0, Math.PI * 2); ctx.fill();
+    // 嘴：吻尖一小道
+    ctx.strokeStyle = accent; ctx.lineWidth = 1; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(111, CY + 1.6); ctx.lineTo(114, CY + 0.4); ctx.stroke();
   };
 
   /* ---------- 小河观赏鱼（俯视偏斜视角，设计空间 120×72，头朝右） ----------
@@ -618,38 +684,11 @@ module.exports = function (G) {
     ctx.restore();
   };
 
-  /* HD 贴图侧视鼠：素材内容框 x[8,221] y[9,257]（231×267），头朝右、尾朝左。
-     映射到设计空间 120×78（面向右，中心 60,39），程序叠加奔跑起伏、嗅探、发光眼。 */
-  const _mouseSideHD = (ctx, p, t, v, tex) => {
-    const sniff = Math.sin(t * 9 + (p.phase || 0)) * 1.2;
-    const running = p.state === "dart";
-    // 腿部/身体起伏：冲刺时更高频但更克制（20→13→9），慢速游移时用 t*1.8 的轻微起伏
-    // 让腿部动作与移动协调，消除"腿停死"的违和感，整体节奏放慢一档
-    const bob = running ? Math.abs(Math.sin(t * 4.5)) * 1.5 : Math.sin(t * 0.9 + (p.phase || 0)) * 0.7;
-    const sx0 = 8, sy0 = 9, sw = 213, shh = 248;
-    const dw = 104, dh = 78;
-    ctx.save();
-    ctx.translate(60, 39 + bob * 0.5);
-    ctx.drawImage(tex, sx0, sy0, sw, shh, -dw / 2 + 2, -dh / 2, dw, dh);
-    ctx.restore();
-    // 眼高光（贴图珠眼上叠一点暖光，暗夜可辨）
-    const isRedEye = v.key === "albino";
-    ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    const g = ctx.createRadialGradient(99, 36, 0, 99, 36, 7);
-    const c0 = isRedEye ? "rgba(255,110,100," : "rgba(255,214,140,";
-    g.addColorStop(0, c0 + "0.5)"); g.addColorStop(1, "rgba(255,180,90,0)");
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(99, 36, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  };
-
   /* ---------- 老鼠（设计空间 120×78，面向右；花色 variants 参数化） ---------- */
   D.mouse = (ctx, p, t) => {
     const v = p.mouseVar || G.MOUSE_VARIANTS[0];
     D.initMiceHD();
     if (_mouseVideo(ctx, p, t, v)) return;        // 视频关键帧奔跑动画（侧视，最高优先）
-    const tex = MICEHD.side[v.key];
-    if (tex && tex.ok) return _mouseSideHD(ctx, p, t, v, tex);
     // 体型比例：以躯干中心 (60,44) 为轴横向拉长、纵向压扁 → 更瘦长的鼠形（耳/眼轻微椭圆化，观感更灵巧）
     ctx.save(); ctx.translate(60, 44); ctx.scale(1.08, 0.80); ctx.translate(-60, -44);
     const sniff = Math.sin(t * 9 + p.phase) * 1.4;
@@ -1608,41 +1647,19 @@ module.exports = function (G) {
   let _VSEQ_LUT = null;
   const _vseqLut = () => (_VSEQ_LUT || (_VSEQ_LUT = _b64Decode(VSEQ_LUT_B64)));
 
-  /* ---------- 小鼠 HD 贴图（AI 素材 6 花色着色版：俯视 / 侧视） ----------
-     素材提供逼真外形、毛发纹理与表情；程序化叠加发光眼、柔光与状态驱动形变。
-     贴图未加载时自动回退原有矢量绘制，保证零闪烁降级。 */
-  const MICEHD = { tried: false, top: {}, side: {}, back: {}, parts: {}, real: {}, video: {}, vseq: {} };
+  /* ---------- 小鼠贴图：视频截帧序列（16 帧奔跑 × 6 花色 + 冲刺/探头/坐下 3 张 sheet） ----------
+     2026-11-30 清理：原先还加载俯视/侧视/背面 HD 贴图、可动部件、写实 8 朝向共 96 张，
+     但绘制顺序里视频帧优先级最高，它们从不显示，只白占 322KB 包体 + 96 次解码。
+     现已移除（文件归档到 tools/dead-assets/mice-hd-2026-11-30/）。
+     帧未加载时回退矢量绘制，保证零闪烁降级。 */
+  const MICEHD = { tried: false, video: {}, vseq: {} };
   D.initMiceHD = () => {
     if (MICEHD.tried) return;
     MICEHD.tried = true;
     const keys = ["house", "charcoal", "albino", "deer", "pup", "smoky"];
     const sub = (typeof location !== "undefined" && location.protocol === "file:" &&
                  /\/test\/[^/]*$/.test(decodeURIComponent(location.pathname))) ? "../" : "";
-    const load = (name, k, slot) => {
-      try {
-        const img = (typeof wx !== "undefined" && wx.createImage) ? wx.createImage() : new Image();
-        img.ok = false;
-        img.onload = () => { img.ok = true; };
-        img.onerror = () => { img.ok = false; };
-        img.src = sub + "assets/mice/" + name + "-" + k + ".png";
-        slot[k] = img;
-      } catch (e) { slot[k] = null; }
-    };
-    const PART_KEYS = ["earL", "earR", "legL", "legR", "tail"];
-    const DIRS = [0, 45, 90, 135, 180, 225, 270, 315];
     keys.forEach(k => {
-      ["top", "side"].forEach(view => load(view, k, MICEHD[view]));
-      load("back-body", k, MICEHD.back);   // 抹除静态耳爪的干净背面身体
-      // 独立可动部件（6 花色着色，绕 pivot 旋转）
-      PART_KEYS.forEach(part => {
-        if (!MICEHD.parts[part]) MICEHD.parts[part] = {};
-        load("top-" + part, k, MICEHD.parts[part]);
-      });
-      // 写实 8 朝向贴图（真实光影+毛发，按朝向角选择）
-      DIRS.forEach(d => {
-        if (!MICEHD.real[d]) MICEHD.real[d] = {};
-        load("real/dir" + d, k, MICEHD.real[d]);
-      });
       // 视频提取的卡通鼠奔跑序列（16 帧 × 6 花色）
       MICEHD.video[k] = [];
       for (let i = 0; i < 16; i++) {
@@ -1806,7 +1823,10 @@ module.exports = function (G) {
     // pause（停驻嗅探 = 命中窗口）→ sit vseq 坐下序列（替代原"冻结帧0死站"）；scurry → 既有奔跑序列
     if (p.state === "pause" && !vanish) {
       const fi = Math.floor((t * 5 + (p.phase || 0) * 0.5) % VSEQ_META.sit.frames);
-      const info = _vseqFrame("sit", vk, fi, t, VSEQ_DRAW_SCALE_TOP);
+      // ×0.76 体量校准：sit 坐姿直立（屏上鼠身 ≈95×55，体量 ≈5170），run 奔跑矮平（≈94×30，体量 ≈2850），
+      // 直接按鼠身宽校准会让停驻鼠看起来比奔跑鼠大 ~1.8 倍。√(2850/5170)≈0.74，
+      // 取 0.76 让两侧视觉体量基本一致（≈73×41 vs ≈94×30），用户反馈"移动小/暂停大"即源于此。
+      const info = _vseqFrame("sit", vk, fi, t, VSEQ_DRAW_SCALE_TOP * 0.76);
       if (!info) return false;
       // 柔影（停驻更柔、更小）
       const sh0 = ctx.createRadialGradient(60, 66, 4, 60, 66, 38);
@@ -1865,6 +1885,11 @@ module.exports = function (G) {
     ctx.translate(60, 48 + bob * 0.3);
     ctx.rotate(-outerRot);
     if (!faceLeft) ctx.scale(-1, 1);                  // 视频帧头朝左：朝右跑需镜像为头朝右
+    // 俯仰倾斜（2026-12-01 用户反馈）：纵向移动时头要朝行进方向俯/仰，不能横着平移"飘"过去。
+    // sin(_visAng) = 纵向分量（±1 封顶），最大 0.35 rad ≈ 20°；水平移动 sin≈0 不倾斜。
+    // 倾斜在镜像之后应用、符号随镜像翻转——左右两侧鼻尖始终压向实际行进方向，
+    // 竖直移动时镜像翻转的瞬间鼻尖连续扫过"下/上"，不会出现倾斜方向突跳。
+    ctx.rotate((faceLeft ? -1 : 1) * Math.sin(p._visAng || 0) * 0.35);
     ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
     ctx.restore();
     return true;
@@ -1926,7 +1951,7 @@ module.exports = function (G) {
       return true;
     }
 
-    // hole（缩回洞内）/ 其余：冻结 run 帧 0。0.15s 后 fade→0，render 层不再绘制。
+    // hole（缩回洞内）/ 其余：冻结 run 帧 0。fade→0 后 render 层不再绘制（时长 0.15s，阶段③ 0.25s）。
     const frames = MICEHD.video[vk];
     if (!frames || !frames.length || !frames[0] || !frames[0].ok) return false;
     const img = frames[0];
@@ -1946,274 +1971,11 @@ module.exports = function (G) {
     return true;
   };
 
-  /* ===== 写实 8 朝向鼠：按行进方向选对应朝向贴图（贴图已含真实毛发/光影/尾/耳/腿），
-       叠加程序化跑动起伏、步频挤压、呼吸缩放。贴图自带朝向，不再额外旋转。
-       朝向映射：局部"头朝上"=dir0；外层 rotate(_visAng+π/2) 后，
-       世界朝向 visAng 对应的贴图方向 dir = visAng + 90°（弧度转角度）。
-       降级：任一朝向贴图未加载时回退到矢量版。 ===== */
-  const _mouseReal = (ctx, p, t, v) => {
-    // 世界朝向角（度）。visAng=0(右) → dir90；visAng=π/2(下) → dir180
-    const angDeg = ((p._visAng || 0) * 180 / Math.PI + 90 + 360) % 360;
-    const dir = ((Math.round(angDeg / 45) * 45) % 360 + 360) % 360;
-    const tex = (MICEHD.real[dir] || {})[v.key];
-    if (!tex || !tex.ok) return false;
-
-    const running = p.state !== "pause" && !(p.vanishT > 0);
-    // 起伏步频随真实移动速度（px/s）线性变化：125→≈3.2Hz、250→≈4.9、400+→≈6.9（封顶 7.5）
-    const realSp = p._moveSp || ((p.def && p.def.speed || 125) * (p.mSpeed || 1));
-    const freq = running ? Math.min(7.5, Math.max(2.5, 1.5 + realSp * 0.0135)) : 1.1;
-    const phase = t * freq + (p.phase || 0);
-    const amp = running ? Math.min(1.2, 0.55 + realSp * 0.003) : 0.3;
-    const bob = running ? Math.abs(Math.sin(phase)) * 1.6 : Math.sin(t * 2) * 0.4;
-    const squash = 1 + (running ? Math.sin(phase * 2) * 0.035 * amp : 0);  // 步频挤压
-    const crouch = p.vanishT > 0 ? 0.9 : 1;
-
-    // 触地柔影
-    const sh = ctx.createRadialGradient(60, 72, 4, 60, 72, 42);
-    sh.addColorStop(0, "rgba(6,10,9,.40)");
-    sh.addColorStop(0.55, "rgba(6,10,9,.16)");
-    sh.addColorStop(1, "rgba(6,10,9,0)");
-    ctx.fillStyle = sh;
-    ctx.beginPath(); ctx.ellipse(60, 72 + bob * 0.3, 34 * crouch, 27 * crouch, 0, 0, Math.PI * 2); ctx.fill();
-
-    // 抵消外层 rotate(_visAng+π/2)：贴图自带世界朝向，需把坐标系转回世界坐标
-    const outerRot = (p._visAng || 0) + Math.PI / 2;
-    // 贴图居中绘制在 (60,50)，尺寸适配设计空间
-    const SIZE = 118;
-    ctx.save();
-    ctx.translate(60, 50);
-    ctx.rotate(-outerRot);                      // 撤销外层旋转
-    ctx.translate(0, bob * 0.35);
-    ctx.scale(crouch * squash, crouch / squash);
-    ctx.drawImage(tex, -SIZE / 2, -SIZE / 2, SIZE, SIZE);
-    ctx.restore();
-    return true;
-  };
-
-  /* ===== 骨骼驱动版俯视鼠：干净身体贴图 + 程序化可动部件（耳/腿/尾/眼）=====
-     设计空间 120×100，头朝上（y 小）、尾朝下（y 大），身体中心 (60,50)。
-     共享步态相位 phase 驱动全部部件；转向角速度 turn 驱动侧倾与耳外展；
-     状态 scurry/pause/dart 决定频率与幅度。各部件绕自身 pivot 旋转。 */
-  const _mouseTopRig = (ctx, p, t, v, bodyTex) => {
-    const isRed = v.key === "albino";
-    const earCol = v.ear || v.mid;
-    const earIn = "rgba(244,168,162,.92)";   // 素材粉内耳
-    const tailCol = v.tail || "#eaa99f";
-
-    // ---- 运动信号 ----
-    // 四腿摆动步频随真实移动速度（px/s）线性变化：125→≈3.2Hz、250→≈4.9、400+→≈6.9（封顶 7.5）
-    const realSp = p._moveSp || ((p.def && p.def.speed || 125) * (p.mSpeed || 1));
-    const running = p.state !== "pause" && !(p.vanishT > 0);
-    const freq = running ? Math.min(7.5, Math.max(2.5, 1.5 + realSp * 0.0135)) : 1;
-    const amp = running ? Math.min(1.2, 0.55 + realSp * 0.003) : 0.35;
-    const phase = t * freq + (p.phase || 0);
-    // 转向角速度：用可见角的变化率，驱动侧倾/耳外展
-    let turn = 0;
-    if (p._lastVisAng != null) {
-      let da = (p._visAng || 0) - p._lastVisAng;
-      while (da > Math.PI) da -= Math.PI * 2;
-      while (da < -Math.PI) da += Math.PI * 2;
-      turn = Math.max(-1, Math.min(1, da * 14));
-    }
-    p._lastVisAng = p._visAng || 0;
-    const crouch = p.vanishT > 0 ? 0.9 : (p.state === "pause" ? 0.98 : 1);
-    const bob = running ? Math.abs(Math.sin(phase)) * 1.8 : Math.sin(t * 2) * 0.5;
-    const lean = turn * 0.14 + (running ? Math.sin(phase * 0.5) * 0.03 : 0);
-
-    // ---- 触地柔影 ----
-    const sh = ctx.createRadialGradient(60, 74, 4, 60, 74, 44);
-    sh.addColorStop(0, "rgba(6,10,9,.42)");
-    sh.addColorStop(0.55, "rgba(6,10,9,.17)");
-    sh.addColorStop(1, "rgba(6,10,9,0)");
-    ctx.fillStyle = sh;
-    ctx.beginPath(); ctx.ellipse(60, 74 + bob * 0.3, 36 * crouch, 29 * crouch, 0, 0, Math.PI * 2); ctx.fill();
-
-    ctx.save();
-    ctx.translate(60, 50 + bob * 0.4);
-    ctx.rotate(lean);
-    ctx.scale(crouch, crouch);
-
-    // ---- 尾巴：多节相位延迟鞭状波（相对中心，粉色系取自素材）----
-    const wagBase = Math.sin(phase * 0.7) * (running ? 8 : 4) + turn * 6;
-    const seg = (k) => Math.sin(phase * 0.7 - k * 0.55) * (running ? 4.2 : 2) * amp;
-    ctx.lineCap = "round"; ctx.lineJoin = "round";
-    const tp = () => {
-      ctx.beginPath();
-      ctx.moveTo(0, 28);
-      ctx.bezierCurveTo(seg(0), 38, seg(1) * 1.4, 46, seg(2) * 1.9 + wagBase * 0.3, 53);
-    };
-    ctx.strokeStyle = tailCol; ctx.lineWidth = 5;
-    tp(); ctx.stroke();
-    ctx.strokeStyle = "rgba(255,236,240,.85)"; ctx.lineWidth = 1.6;
-    tp(); ctx.stroke();
-    if (v.accessory === "whiteTip") {
-      ctx.strokeStyle = "rgba(250,248,244,.95)"; ctx.lineWidth = 3.2;
-      ctx.beginPath(); ctx.moveTo(seg(2) * 1.5, 50); ctx.lineTo(seg(2) * 1.9 + wagBase * 0.3, 53); ctx.stroke();
-    }
-
-    // ---- 腿 ×4（矢量，绕腿根 pivot 旋转；对角步态）----
-    // 素材爪是粉色 → 用暖粉色系，不随毛色变深
-    const pawC = v.key === "albino" ? "#f6d5cf" : "#eaa99f";
-    const legC = v.key === "albino" ? "#f0e2d8" : _mix(v.mid, [255,210,200], 0.35);
-    const leg = (px, py, ph) => {
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(Math.sin(ph) * 0.24 * amp + turn * 0.08);   // 腿旋转幅 0.36→0.32→0.24，摆动更收敛
-      ctx.fillStyle = legC;
-      ctx.beginPath(); ctx.ellipse(0, 6, 5.2, 8, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = pawC;
-      ctx.beginPath(); ctx.ellipse(-1.6, 12, 3.1, 2.5, -0.2, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(1.8, 12, 3.1, 2.5, 0.2, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    };
-    leg(-13, 16, phase);          // 左后
-    leg(13, 16, phase + Math.PI); // 右后
-
-    // ---- 干净身体贴图（含后脑 + 脸/眼，旋转 180° 转正）----
-    const sx0 = 9, sy0 = 9, sw = 149, shh = 138, dw = 84, dh = 84;
-    ctx.save(); ctx.rotate(Math.PI);
-    ctx.drawImage(bodyTex, sx0, sy0, sw, shh, -dw / 2, -dh / 2 - 4, dw, dh);
-    ctx.restore();
-
-    // 前爪（对角交叉相位）
-    leg(-14, -16, phase + Math.PI);   // 左前
-    leg(14, -16, phase);              // 右前
-
-    // ---- 耳朵 ×2（矢量，素材粉色；绕耳根反相摆动 + 转向外展）----
-    const earShell = v.key === "albino" ? "#eadfd6" : _mix(v.ear, [255,220,210], 0.3);
-    const ear = (px, py, sgn, ph) => {
-      ctx.save(); ctx.translate(px, py);
-      const sw = Math.sin(ph) * 0.18 * amp + turn * sgn * 0.25 + Math.sin(t * 2.4 + (p.phase || 0)) * 0.05;
-      ctx.rotate(sw);
-      ctx.fillStyle = earShell;
-      ctx.beginPath(); ctx.ellipse(sgn * 5, -2, 10, 11.5, sgn * 0.18, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = earIn;
-      ctx.beginPath(); ctx.ellipse(sgn * 5, -2, 6.6, 8.2, sgn * 0.18, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "rgba(255,240,246,.35)"; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.ellipse(sgn * 5, -2, 10, 11.5, sgn * 0.18, 0, Math.PI * 2); ctx.stroke();
-      if (v.accessory === "scar" && sgn < 0) {
-        ctx.strokeStyle = "rgba(222,208,178,.95)"; ctx.lineWidth = 1.6; ctx.lineCap = "round";
-        ctx.beginPath(); ctx.moveTo(sgn * 5 - 3, -6); ctx.lineTo(sgn * 5, -1); ctx.lineTo(sgn * 5 - 3, 4); ctx.stroke();
-      }
-      ctx.restore();
-    };
-    ear(-20, -34, -1, phase);
-    ear(20, -34, 1, phase + 0.6);
-
-    // ---- 眼睛：贴图眼上叠发光脉动 + 随机眨眼（相对中心偏移）----
-    const isRedEye = isRed;
-    const eyes = [[-11, -38], [11, -38]];
-    const pulse = 0.7 + 0.3 * Math.sin(t * 3.2 + (p.phase || 0));
-    const h0 = isRedEye ? "rgba(255,120,110," : "rgba(255,214,140,";
-    const h1 = isRedEye ? "rgba(240,90,80," : "rgba(255,196,110,";
-    ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    eyes.forEach(([ex, ey]) => {
-      const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, 7);
-      g.addColorStop(0, h0 + (0.38 * pulse).toFixed(3) + ")");
-      g.addColorStop(0.45, h1 + (0.16 * pulse).toFixed(3) + ")");
-      g.addColorStop(1, "rgba(255,180,90,0)");
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ex, ey, 7, 0, Math.PI * 2); ctx.fill();
-    });
-    ctx.restore();
-    ctx.restore();   // 结束身体形变
-
-    // 颈圈配饰
-    if (v.accessory === "collar") {
-      ctx.strokeStyle = "rgba(82,56,34,.9)"; ctx.lineWidth = 2.8; ctx.lineCap = "round";
-      ctx.beginPath(); ctx.moveTo(46, 33); ctx.quadraticCurveTo(60, 39, 74, 33); ctx.stroke();
-      ctx.fillStyle = "rgba(112,78,46,.95)";
-      ctx.beginPath(); ctx.arc(60, 37, 2.1, 0, Math.PI * 2); ctx.fill();
-    }
-  };
-
-  /* HD 贴图俯视鼠（真·背面素材 T19：看到脊背+后脑+双耳，头朝下需转正 180°）。
-     贴图内容框 x[9,157] y[9,146]（149×138）；旋转 180° 后眼位于头部两侧、尾从臀下伸出。
-     程序化补：粉色摆尾（素材背面图无尾）、发光眼微光、状态形变（奔跑起伏/扭腰/缩身/嗅探）。 */
-  const _mouseTopHD = (ctx, p, t, v, tex) => {
-    const isRedEye = v.key === "albino";
-    const tailCol = v.tail || "#c99f85";
-    const running = p.state !== "pause" && !(p.vanishT > 0);
-    // speedK 按真实移动速度（px/s）归一：100→0.6 下限 … 242+→1.45 上限；起伏/扭腰/摆尾随之随速快慢
-    const realSp = p._moveSp || ((p.def && p.def.speed || 125) * (p.mSpeed || 1));
-    const speedK = Math.min(1.45, Math.max(0.6, realSp / 150));
-    const gait = t * 3.1 * speedK + (p.phase || 0);
-    const stride = running ? Math.sin(gait) : Math.sin(t * 0.9 + (p.phase || 0)) * 0.25;
-    const bob = running ? Math.abs(Math.sin(gait)) * 2 : Math.sin(t * 0.8 + (p.phase || 0)) * 0.6;
-    const lean = running ? Math.sin(gait * 0.5) * 0.045 * speedK : 0;
-    const crouch = p.vanishT > 0 ? 0.9 : (p.state === "pause" ? 0.98 : 1);
-    const wag = Math.sin(t * 3.1 + (p.phase || 0)) * (running ? 9 : 5);   // 尾巴摆动
-
-    // 触地柔影
-    const sh = ctx.createRadialGradient(60, 74, 4, 60, 74, 44);
-    sh.addColorStop(0, "rgba(6,10,9,.42)");
-    sh.addColorStop(0.55, "rgba(6,10,9,.17)");
-    sh.addColorStop(1, "rgba(6,10,9,0)");
-    ctx.fillStyle = sh;
-    ctx.beginPath(); ctx.ellipse(60, 72 + bob * 0.3, 36 * crouch, 29 * crouch, 0, 0, Math.PI * 2); ctx.fill();
-
-    // 程序化粉色尾巴（臀下 y≈78 伸出，向后拖、末端摆动渐细；素材背面图无尾）
-    const tailPath = () => {
-      ctx.beginPath();
-      ctx.moveTo(60, 80);
-      ctx.bezierCurveTo(60 + wag * 0.3, 90, 57 + wag * 0.7, 97, 50 + wag, 103);
-    };
-    ctx.lineCap = "round";
-    ctx.strokeStyle = tailCol; ctx.lineWidth = 4.2; tailPath(); ctx.stroke();
-    ctx.strokeStyle = "rgba(255,236,240,.85)"; ctx.lineWidth = 1.5; tailPath(); ctx.stroke();
-    if (v.accessory === "whiteTip") {
-      ctx.strokeStyle = "rgba(250,248,244,.95)"; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(53 + wag * 0.6, 99); ctx.lineTo(50 + wag, 103); ctx.stroke();
-    }
-
-    // 贴图主体：旋转 180° 转正（背脊朝上、头朝行进方向）
-    const sx0 = 9, sy0 = 9, sw = 149, shh = 138;
-    const dw = 84, dh = 84;                            // 俯视圆润身，略收以匹配场景比例
-    ctx.save();
-    ctx.translate(60, 46 + bob * 0.4);
-    ctx.rotate(lean);
-    ctx.scale(crouch * (1 + Math.abs(stride) * 0.02), crouch * (1 - Math.abs(stride) * 0.015));
-    ctx.rotate(Math.PI);                               // 转正：头朝上
-    ctx.drawImage(tex, sx0, sy0, sw, shh, -dw / 2, -dh / 2, dw, dh);
-    ctx.restore();
-
-    // 发光眼微光（贴图眼在转正后头部两侧偏前 ≈ (50,17)/(70,17)，极轻叠加保持卡通眼主体）
-    const h0 = isRedEye ? "rgba(255,120,110," : "rgba(255,214,140,";
-    const h1 = isRedEye ? "rgba(240,90,80," : "rgba(255,196,110,";
-    const h2 = isRedEye ? "rgba(220,70,60,0)" : "rgba(255,180,90,0)";
-    const eyes = [[51, 20], [69, 20]];
-    const pulse = 0.72 + 0.28 * Math.sin(t * 3.2 + (p.phase || 0));
-    ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    eyes.forEach(([ex, ey]) => {
-      const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, 7.5);
-      g.addColorStop(0, h0 + (0.4 * pulse).toFixed(3) + ")");
-      g.addColorStop(0.45, h1 + (0.18 * pulse).toFixed(3) + ")");
-      g.addColorStop(1, h2);
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(ex, ey, 7.5, 0, Math.PI * 2); ctx.fill();
-    });
-    ctx.restore();
-
-    // 配饰 collar：颈圈旧皮绳
-    if (v.accessory === "collar") {
-      ctx.strokeStyle = "rgba(82,56,34,.9)"; ctx.lineWidth = 2.8; ctx.lineCap = "round";
-      ctx.beginPath(); ctx.moveTo(46, 33); ctx.quadraticCurveTo(60, 39, 74, 33); ctx.stroke();
-      ctx.fillStyle = "rgba(112,78,46,.95)";
-      ctx.beginPath(); ctx.arc(60, 37, 2.1, 0, Math.PI * 2); ctx.fill();
-    }
-  };
-
   D.mouseTop = (ctx, p, t) => {
     const v = p.mouseVar || G.MOUSE_VARIANTS[0];        // 花色变体（群鼠 6 只差异化）
     const pal = _mousePalette(v);
     D.initMiceHD();
     if (_mouseVideoTop(ctx, p, t, v)) return;                                // 视频关键帧鼠（俯视群鼠）
-    if (_mouseReal(ctx, p, t, v)) return;                                    // 写实 8 朝向版（俯视群鼠）
-    const backTex = MICEHD.back[v.key];
-    if (backTex && backTex.ok) return _mouseTopRig(ctx, p, t, v, backTex);  // 骨骼驱动版（部件跟随运动）
-    const tex = MICEHD.top[v.key];
-    if (tex && tex.ok) return _mouseTopHD(ctx, p, t, v, tex);
     const isRedEye = (v.key === "albino");              // 霜尖红眼：眼珠用 v.eye
     const wag = Math.sin(t * 2.4 + (p.phase || 0)) * 10;
     const gaitT = t * 4.3 + (p.phase || 0);           // 爬行步态相位（对角步）再慢 50%
@@ -2448,6 +2210,8 @@ module.exports = function (G) {
     }
     ctx.restore();                                     // 结束 bob 位移
   };
+
+  /* ---------- 老鼠洞（60×40，碎边 + 渐深 + 抓痕） ---------- */
 
   /* ---------- 老鼠洞（60×40，碎边 + 渐深 + 抓痕） ---------- */
   D.hole = (ctx, x, y) => {
@@ -2731,7 +2495,7 @@ module.exports = function (G) {
     ctx.globalAlpha = g.vanishK;
     /* 裁剪到活动区：蝌蚪游出边框时身体被"画框"遮住，像从纸面后面穿走，
        而不是在边界外继续可见。入场/巡游期头尾都在界内，裁剪不影响正常绘制。 */
-    const bb = G.bounds();
+    const bb = G.tadBounds ? G.tadBounds() : G.bounds();
     ctx.beginPath();
     ctx.rect(bb.x, bb.y, bb.w, bb.h);
     ctx.clip();

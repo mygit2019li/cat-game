@@ -15,8 +15,8 @@ const path = require("path");
 const { chromium } = require("playwright-core");
 
 const ROOT = path.resolve(__dirname, "..");
-const MODS = ["./js/platform.js", "./js/config.js", "./js/audio.js", "./js/draw.js",
-  "./js/scenery.js", "./js/prey.js", "./js/ui.js", "./js/sharecard.js", "./js/ad.js", "./js/feeder.js", "./game.js"];
+const MODS = ["./js/platform.js", "./js/config.js", "./js/rank.js", "./js/audio.js", "./js/draw.js",
+  "./js/scenery.js", "./js/prey.js", "./js/ui.js", "./js/sharecard.js", "./js/ad.js", "./js/feedback.js", "./js/feeder.js", "./game.js"];
 const modules = {};
 for (const n of MODS) modules[n] = fs.readFileSync(path.join(ROOT, n), "utf8");
 
@@ -189,13 +189,14 @@ const land = { windowWidth: 844, windowHeight: 390, pixelRatio: 2,
   await sleep(1100);
   s2 = await p2.evaluate(ADSTATE);
   const lResLog = (s2.adLog || []).filter(r => r.alive);
-  ok(lResLog.length === 1, "横屏结算：建了 1 个实例（左上留白）", JSON.stringify(s2.adLog));
+  ok(lResLog.length === 1, "横屏结算：建了 1 个实例（右上角顶部）", JSON.stringify(s2.adLog));
   ok(!!s2.rectResult, "横屏结算：resultAdRect 返回有效矩形", JSON.stringify(s2.rectResult));
   if (s2.rectResult && s2.rectResult.left != null) {
     const r = s2.rectResult;
-    ok(r.top >= 50, "横屏结算：在返回键下方（top>=50）", r.top);
-    ok(r.left >= 40 && r.left + r.width <= 420, "横屏结算：在左侧标题区外", r.left + "~" + (r.left + r.width));
-    ok(r.top + Math.round(r.width * 0.6) <= 180, "横屏结算：下缘不压数据卡（按 0.6 估高）", (r.top + Math.round(r.width * 0.6)) + " vs 数据卡 ~180");
+    ok(r.top >= 4 && r.top <= 16, "横屏结算：紧贴顶部（top 4~16）", r.top);
+    ok(r.left + r.width <= 750 && r.left + r.width >= 720, "横屏结算：右缘贴胶囊左侧、不被下移", (r.left + r.width) + " vs 胶囊左缘 750");
+    ok(r.width >= 120 && r.width <= 180, "横屏结算：窄卡宽度（120~180）", r.width);
+    ok(r.left >= 560, "横屏结算：左侧避开居中标题块（left>=560）", r.left);
   }
 
   /* 横屏选场景页：贴顶靠右窄卡（上缘贴安全区顶、右缘止于胶囊左侧） */

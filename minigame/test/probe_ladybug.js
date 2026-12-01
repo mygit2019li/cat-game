@@ -10,8 +10,8 @@ const path = require("path");
 const { chromium } = require("playwright-core");
 
 const ROOT = path.resolve(__dirname, "..");
-const MODS = ["./js/platform.js", "./js/config.js", "./js/audio.js", "./js/draw.js",
-  "./js/scenery.js", "./js/prey.js", "./js/ui.js", "./js/sharecard.js", "./js/ad.js", "./js/feeder.js", "./game.js"];
+const MODS = ["./js/platform.js", "./js/config.js", "./js/rank.js", "./js/audio.js", "./js/draw.js",
+  "./js/scenery.js", "./js/prey.js", "./js/ui.js", "./js/sharecard.js", "./js/ad.js", "./js/feedback.js", "./js/feeder.js", "./game.js"];
 const modules = {};
 for (const n of MODS) modules[n] = fs.readFileSync(path.join(ROOT, n), "utf8");
 const WX_MOCK = `
@@ -52,9 +52,10 @@ const check = (name, ok, extra) => {
     G.platform.storage.set("catToyAntiShown", "1");   // 跳过首局防误触引导
     G.config.targetType = "pool";
     G.config.ffMode = "ff-walk";
-    G.openModePick("pool");
-    G.bgPick.idx = 1;
-    G.confirmBgPick();
+    // 暗夜荧光组现在只剩「三兽轮巡」一张卡；瓢虫单物种模式只保留为内部键，直接设 ffMode 进局
+    G.config.ffMode = "ff-ladybug";
+    G.config.targetType = "pool";
+    G.startGame();
     G.session.counting = false;
     G.session.running = true;
     G.switchScreen("playing");
@@ -77,7 +78,7 @@ const check = (name, ok, extra) => {
   const loopState = await page.evaluate(() => {
     const G = window.G;
     const p = G.preys[0];
-    // 瓢虫的移动音必须是 瓢虫1.mp4 里拆出的实录沙沙声，不能换成共用的 firefly-move.mp3
+    // 瓢虫的移动音必须是 瓢虫1.mp4 里拆出的实录沙沙声，不能换成共用的 firefly-move.wav
     const req = [];
     const orig = G.platform.loopSfx;
     G.platform.loopSfx = (src, vol) => { req.push(src); return null; };
@@ -103,7 +104,7 @@ const check = (name, ok, extra) => {
   check("瓢虫移动音用视频实录沙沙声（ladybug-appear.wav 循环）",
     loopState.req.indexOf("assets/sfx/ladybug-appear.wav") >= 0, JSON.stringify(loopState));
   check("瓢虫模式不叠共用移动音",
-    loopState.req.indexOf("assets/audio/firefly-move.mp3") < 0, JSON.stringify(loopState));
+    loopState.req.indexOf("assets/sfx/firefly-move.wav") < 0, JSON.stringify(loopState));
 
   // ② 10s 采样：走停节拍
   const samples = await page.evaluate(async () => {

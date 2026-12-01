@@ -96,12 +96,19 @@ ok(build("laser") === 1, "激光：preyCount=1 → buildPreys 生成 1 只", Str
 setConfig({ targetType: "laser", preyCount: 3 });
 ok(build("laser") === 3, "激光：preyCount=3 → buildPreys 生成 3 只", String(G.preys.length));
 
-/* 4. pool：读取 ffCount，不是 preyCount。 */
+/* 4. pool（暗夜荧光 · 三兽轮巡）：首轮同屏固定 1 只，不读 ffCount / preyCount。 */
 resetScene(); resetSession(1);
 setConfig({ targetType: "pool", preyCount: 1, ffCount: 6 });
-ok(build("pool") === 6, "暗夜荧光：ffCount=6 → buildPreys 生成 6 只（与 preyCount=1 无关）", String(G.preys.length));
+resetSession(1, { ffMix: { round: 0, next: 0 } });
+ok(build("pool") === 1, "暗夜荧光：ffCount=6 首轮 → buildPreys 只生成 1 只（三兽依次登场）", String(G.preys.length));
 setConfig({ targetType: "pool", preyCount: 3, ffCount: 2 });
-ok(build("pool") === 2, "暗夜荧光：ffCount=2 → buildPreys 生成 2 只（与 preyCount=3 无关）", String(G.preys.length));
+resetSession(1, { ffMix: { round: 0, next: 0 } });
+ok(build("pool") === 1, "暗夜荧光：ffCount=2 首轮 → 仍是 1 只（不读数量设置）", String(G.preys.length));
+resetSession(1, { ffMix: { round: 1, next: 0 } });
+const mixN = countAfterTopUp("pool");
+ok(mixN === 3, "暗夜荧光：一轮走完（round=1）→ 补点到 3 只同台，每种各一",
+  String(mixN) + " " + G.preys.map(p => p.species).join(","));
+ok(new Set(G.preys.map(p => p.species)).size === 3, "暗夜荧光：3 只同台不重复种类", G.preys.map(p => p.species).join(","));
 
 /* 5. 通用模式的 topUpPreys 会按 stageTargetCount 把数量推到阶段基线，preyCount=3 时不再只是 3。 */
 resetScene(); resetSession(1);
@@ -196,11 +203,15 @@ setConfig({ targetType: "tadpole", tadCount: 3, preyCount: 1 });
 const tadM3 = countAfterTopUp("tadpole");
 ok(tadM3 === 3, "蝌蚪多条 stage3/tadCount=3：补点到 3 条", String(tadM3));
 
-/* 11. pool 的 topUp 保持 ffCount，不被阶段覆盖。 */
+/* 11. pool（三兽轮巡）的 topUp：首轮保持 1 只；一轮后补到 3 只，不读 ffCount、不被阶段覆盖。 */
 resetScene(); resetSession(2);
 setConfig({ targetType: "pool", ffCount: 6, preyCount: 1 });
+G.session.ffMix = { round: 0, next: 0 };
+const poolTop1 = countAfterTopUp("pool");
+ok(poolTop1 === 1, "暗夜荧光 stage2 首轮：ffCount=6 → topUp 后仍 1 只", String(poolTop1));
+G.session.ffMix = { round: 1, next: 0 };
 const poolTop = countAfterTopUp("pool");
-ok(poolTop === 6, "暗夜荧光 stage2：ffCount=6 → topUp 后保持 6 只", String(poolTop));
+ok(poolTop === 3, "暗夜荧光 stage2 一轮后：ffCount=6 → topUp 补到 3 只（每种各一）", String(poolTop));
 
 console.log(A.join("\n"));
 console.log(fail === 0 ? `\nALL PASS (${pass}/${pass + fail})` : `\nFAILED (${fail} 项)`);

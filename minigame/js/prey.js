@@ -4,15 +4,42 @@ module.exports = function (G) {
   const rand = G.rand, clamp = G.clamp;
   let preys = [];
   G.preys = preys;
+  /* 多只青蛙错峰起跳：全局记下最近一次起跳的会话时刻，任意两只之间至少隔 FROG_LEAP_GAP 秒；
+     每只青蛙另有自己的节奏系数 fRhythm，让整轮周期也慢慢错开，不会周期性撞到一起。
+     单只青蛙不受闸门影响（自己的两跳间隔远大于这个窗口）。 */
+  const FROG_LEAP_GAP = 0.34;
+  let frogLeapAt = -1e9;
   /* 暗夜荧光的玩具：第一版固定黄绿小虫；荧光瓢虫卡固定红壳瓢虫；荧光兔子卡固定黄身橙腹的玩具兔
      （两张参考视频里都只有这一种）。 */
+  /* 三兽轮巡（ff-mix）：小虫 → 瓢虫 → 兔子 依次登场。
+     第一轮（round 0）同屏只放 1 只，顺序取 ORDER[next]；点掉一只，下一只从屏幕外进来。
+     第三只（兔子）也被点掉 = 一轮走完 → round=1，之后同屏最多 3 只、每种各一（挑场上没有的那种），不重复、不叠加。 */
+  const FF_MIX_ORDER = ["firefly", "ladybug", "rabbit"];
+  const isFfMix = () => G.config.ffMode === "ff-mix";
+  const ffMixToy = (key) => {
+    if (key === "rabbit") return { key: "rabbit", name: "荧光兔子", w: 1, spd: 1, fastP: 0.85, gait: 1, flare: 1, size: 0.69, hitSize: 1.05 };
+    if (key === "ladybug") return (G.FF_TOYS || []).find(t => t.key === "ladybug") || { key: "ladybug", size: 0.78, hitSize: 1.15 };
+    /* 小虫沿用原「暗夜荧光」卡的节奏参数（原 FF_TOYS[0]），只把 key 改成 firefly 便于分流 */
+    const base = (G.FF_TOYS || [])[0] || { key: "firefly", size: 1 };
+    return Object.assign({}, base, { key: "firefly", name: "荧光小虫" });
+  };
   const pickFfToy = () => {
     if (G.config.ffMode === "ff-ladybug") {
       const lb = (G.FF_TOYS || []).find(t => t.key === "ladybug");
       if (lb) return lb;
     }
     if (G.config.ffMode === "ff-rabbit") {
-      return { key: "rabbit", name: "荧光兔子", w: 1, spd: 1, fastP: 0.85, gait: 1, flare: 1, size: 1.15 };
+      return { key: "rabbit", name: "荧光兔子", w: 1, spd: 1, fastP: 0.85, gait: 1, flare: 1, size: 0.69, hitSize: 1.05 };
+    }
+    if (isFfMix()) {
+      const S = G.session || (G.session = {});
+      const M = S.ffMix || (S.ffMix = { round: 0, next: 0 });
+      const alive = (G.preys || []).filter(p => p && p.type === "pool" && !(p.vanishT > 0) && !(p.darkT > 0) && p.fade > 0.05);
+      let key = FF_MIX_ORDER[M.next];
+      if (M.round > 0) key = FF_MIX_ORDER.find(k => !alive.some(p => p.species === k)) || "firefly";
+      M.next = (M.next + 1) % FF_MIX_ORDER.length;
+      // round 不在这里翻：要等第三只（兔子）也被点掉才算一轮走完（见 updateFirefly 的 darkT 分支）
+      return ffMixToy(key);
     }
     return (G.FF_TOYS && G.FF_TOYS[0]) || { key: "firefly", size: 1 };
   };
@@ -131,10 +158,16 @@ module.exports = function (G) {
         this.baseH = this.def.h * vSize * swarmScale;
         // 步态权重（swarm 用）：按 gait 调节奏，让 6 只鼠行为有差异（见 updateSwarmMouse）
         const gait = this.mouseVar.gait || "slink";
-        if (gait === "dash")      { this._scDur = [1.0, 2.0]; this._pauseP = 0.25; this._turnAmp = 0.55; this._pauseDur = 0.25; }
-        else if (gait === "slink"){ this._scDur = [1.6, 3.2]; this._pauseP = 0.55; this._turnAmp = 0.35; this._pauseDur = 0.55; }
-        else if (gait === "weave"){ this._scDur = [0.9, 1.8]; this._pauseP = 0.35; this._turnAmp = 0.85; this._pauseDur = 0.35; }
-        else                      { this._scDur = [1.4, 2.8]; this._pauseP = 0.45; this._turnAmp = 0.45; this._pauseDur = 0.4; }  // stride
+        // turnAmp 收紧：自发换向只做小幅调整（weave 的 S 弯最夸张，0.85→0.55），
+        // 路线整体更"直来直去"，避免满屏乱拐显得太乱（2026-12-01 用户反馈）
+        // 走停节奏（2026-12-01 二次反馈）：不能一直跑——跑一小段就停下来，坐姿展示要看得清：
+        // scDur 跑段缩短 / pauseP 停驻概率提高 / pauseDur 停驻拉长（实际停驻再 ×rand(0.85,1.3) 抖动）
+        // 三次反馈（2026-12-01）：整体尽量走直线——段间换向幅度再收（0.15–0.22 rad ≈ 9–13°），
+        // 配合 _turnTo 的高转向速率，跑段起步瞬间微调完方向、之后整段基本笔直
+        if (gait === "dash")      { this._scDur = [0.7, 1.4]; this._pauseP = 0.50; this._turnAmp = 0.18; this._pauseDur = 0.60; }
+        else if (gait === "slink"){ this._scDur = [1.0, 2.0]; this._pauseP = 0.65; this._turnAmp = 0.15; this._pauseDur = 0.80; }
+        else if (gait === "weave"){ this._scDur = [0.7, 1.3]; this._pauseP = 0.55; this._turnAmp = 0.22; this._pauseDur = 0.65; }
+        else                      { this._scDur = [0.9, 1.8]; this._pauseP = 0.60; this._turnAmp = 0.18; this._pauseDur = 0.70; }  // stride
         this.holeWait = 0.7; this.holeIdx = -1; this.hole = null;
         this.mState = null; this.mT = 0;
         this.pawAcc = 0; this.scared = false; this.fakeAt = -1;
@@ -153,6 +186,7 @@ module.exports = function (G) {
         this.chain = 0;                 // 本次跳组已完成的跳跃数（阶段③ 最多 2）
         this.rspT = 0;                  // 被拍后的重生等待
         this.croakCd = rand(1.2, 3.2);
+        this.fRhythm = rand(0.82, 1.24);        // 个体节奏：蓄力/静坐时长各不相同，多只时自然错开
         this._visRot = 0; this._squash = 1;
         this.faceDir = 1;
       }
@@ -194,6 +228,8 @@ module.exports = function (G) {
       this.toy = toy;
       this.species = toy.key;
       this.sizeMul = this.ffSizeBase * toy.size;
+      // 命中盒体型：视觉缩小后判定不跟着缩太多（宽容判定），手机上仍好拍
+      this.hitMul = (toy.hitSize || toy.size) / toy.size;
       this.applySize();
     }
     applySize() {
@@ -210,6 +246,7 @@ module.exports = function (G) {
       }
       this.sxMul = sx;
       this.sc = this.sizeMul * this.adaptiveScale * this.comboSize * big * slim;
+      this.hitScale = this.sc * (this.hitMul || 1);
     }
 
     /* 兔子：屏内随机换点 + 随机航向（视频里暗场后换处出现，不做边缘进场/往返巡逻） */
@@ -240,7 +277,16 @@ module.exports = function (G) {
           this.vx = Math.cos(this.driftAng); this.vy = Math.sin(this.driftAng);
           this.gaitT = 0; this.fast = false; this.spd = 0; this.moveK = 0;
           this.stepK = rand(0, Math.PI * 2);           // 六足步态相位
+          // 三兽轮巡：开局第一只（小虫）原地亮起；之后补进来的都从屏幕外爬/跳进来
+          const M0 = G.session && G.session.ffMix;
+          const mixEnter = isFfMix() && M0 && (M0.round > 0 || M0.next > 0);
           this.applyToy(pickFfToy());                   // 小狗 / 老鼠 / 瓢虫 随机一种
+          if (mixEnter) {
+            const e = this.edgeSpot();
+            this.x = e.x; this.y = e.y; this.driftAng = e.ang; this.driftTurn = 0;
+            this.vx = Math.cos(e.ang); this.vy = Math.sin(e.ang);
+            this.crawlAng = e.ang; this._headAng = e.ang; this.entering = true;
+          }
           this.elytraK = 0.28; this.flareCd = rand(0.8, 2.2); this.flare = null;
           this.tpNext = rand(9, 13); this.tp = null; this.darkT = 0;
           this.emberAcc = 0;
@@ -427,6 +473,9 @@ module.exports = function (G) {
       const stage = (G.session && G.session.stage) || 1;
       if (this.stage !== stage) this.stage = stage;
       const P = G.FROG_PARAMS[this.stage] || G.FROG_PARAMS[1];
+      const rhythm = this.fRhythm || 1;
+      const crouchDur = P.crouch * rhythm;      // 这只青蛙自己的蓄力时长
+      const settleDur = P.settle * rhythm;      // 静坐也跟着个体节奏走，周期不会整齐划一
       // 被拍中：先淡出（0.3s），再等 0.9s 从另一片荷叶水波里重生
       if (this.vanishT > 0) {
         this.vanishT -= dt;
@@ -463,14 +512,24 @@ module.exports = function (G) {
       if (this.fState === "crouch") {
         this.followPad(pads);                 // 荷叶在漂：蹲着的青蛙跟着走
         // 蓄力末段点亮落点荷叶：猫的预判窗口
-        if (P.crouch - this.fT <= P.prep && this.targetPadIdx >= 0 && pads[this.targetPadIdx]) {
+        if (crouchDur - this.fT <= P.prep && this.targetPadIdx >= 0 && pads[this.targetPadIdx]) {
           pads[this.targetPadIdx].hint = performance.now();
         }
-        this._squash = 1 - Math.min(0.16, this.fT / Math.max(P.crouch, 0.01) * 0.16);
+        this._squash = 1 - Math.min(0.16, this.fT / Math.max(crouchDur, 0.01) * 0.16);
         this._visRot = 0;
         this.croakCd -= dt;
         if (this.croakCd <= 0) { this.croakCd = rand(3, 6); if (G.playFrogCroak) G.playFrogCroak(); }
-        if (this.fT >= P.crouch) this.startLeap();
+        if (this.fT >= crouchDur) {
+          // 多只青蛙：刚有同伴起跳时停在蓄力末段等一下，避免一整排同时蹦；
+          // 等待时预兆光圈继续亮着，猫仍能预判。窗口只有 0.34s，单只完全不受影响。
+          const now = (typeof t === "number" && isFinite(t)) ? t : ((G.session && G.session.time) || 0);
+          if (now - frogLeapAt >= FROG_LEAP_GAP) {
+            frogLeapAt = now;
+            this.startLeap();
+          } else {
+            this.fT = crouchDur;
+          }
+        }
         return;
       }
       if (this.fState === "leap") {
@@ -520,7 +579,7 @@ module.exports = function (G) {
             // 阶段③ 连跳：落地几乎不停顿，再跳一次（光圈立刻亮起，仍有预兆）
             this.pickTargetPad();
             this.fState = "crouch";
-            this.fT = Math.max(0, P.crouch - 0.14);
+            this.fT = Math.max(0, crouchDur - 0.14);
             if (this.targetPadIdx >= 0 && pads[this.targetPadIdx]) pads[this.targetPadIdx].hint = performance.now();
           } else {
             this.chain = 0;
@@ -533,7 +592,7 @@ module.exports = function (G) {
       this.followPad(pads);
       this._squash = 1 + Math.sin(this.fT * 6) * 0.015;
       this._visRot = 0;
-      if (this.fT >= P.settle) { this.fState = "crouch"; this.fT = 0; this.pickTargetPad(); }
+      if (this.fT >= settleDur) { this.fState = "crouch"; this.fT = 0; this.pickTargetPad(); }
     }
     /* 平滑泳姿：朝目标点转向——转向速率有上限（慢鱼更缓），近边提前缓弯，
        位置强制夹在屏内。鱼不会突然调头、也不会游出去淡出消失 */
@@ -902,7 +961,9 @@ module.exports = function (G) {
         this.poolK = Math.max(K.min || 0.4, Math.min(K.max || 1.5, k));
         return;
       }
-      this.vanishT = 0.3;
+      /* 受惊滑回动画：室内老鼠 2026-12-01 再加 0.3s（0.3 → 0.6s），
+         群鼠乱窜（swarm）与其他猎物保持 0.3s 不变 */
+      this.vanishT = (this.type === "mouse" && !(G.scene && G.scene.mouseBg === "swarm")) ? 0.6 : 0.3;
       this.burstT = 0;
       if (this.type === "butterfly") {
         this.state = "STARTLED"; this.stateT = 0;
@@ -1077,13 +1138,35 @@ module.exports = function (G) {
         if (this.stateT >= this.stateDur) { this.state = "scurry"; this.stateT = 0; this.stateDur = rand(this._scDur[0], this._scDur[1]); }
       } else if (this.stateT >= this.stateDur) {
         this.stateT = 0;
-        if (Math.random() < this._pauseP) { this.state = "pause"; this.stateDur = this._pauseDur; }   // 停驻嗅探 = 命中窗口
+        if (Math.random() < this._pauseP) { this.state = "pause"; this.stateDur = this._pauseDur * rand(0.85, 1.3); }   // 停驻嗅探 = 命中窗口（时长带个体抖动，坐姿展示更自然）
         else { this.stateDur = rand(this._scDur[0], this._scDur[1]); this._turnTo = this.swimAng + rand(-this._turnAmp, this._turnAmp); }   // 小幅转向也平滑过渡
       }
 
+      // 邻鼠感知：统计周围同类（含停驻鼠）得到分离方向——移动时平滑绕行，防止互相叠上（2026-12-01 用户反馈）
+      const SepR = 96 * MS;                       // 感知半径：略大于两鼠并排宽度（与落位 100px 最小间距同量级）
+      let sepX = 0, sepY = 0, sepW = 0;
+      preys.forEach(q => {
+        if (q === this || q.type !== "mouse" || q.vanishT > 0) return;
+        const dx = this.x - q.x, dy = this.y - q.y;
+        const d = Math.hypot(dx, dy) || 0.001;
+        if (d < SepR) { const w = 1 - d / SepR; sepX += dx / d * w; sepY += dy / d * w; sepW += w; }
+      });
+      this._sepBrake = 1;
+      if (sepW > 0.02 && this.state !== "pause") {
+        // 分离方向并入航向：转向速率有上限（≤1.8 rad/s，平滑绕行不突然掉头，路线尽量保持直线）；
+        // 与邻鼠对头时略减速让行
+        const away = Math.atan2(sepY, sepX);
+        let da = away - this.swimAng;
+        while (da > Math.PI) da -= Math.PI * 2;
+        while (da < -Math.PI) da += Math.PI * 2;
+        this.swimAng += clamp(da, -1.8 * dt, 1.8 * dt);
+        if (Math.cos(da) < -0.35) this._sepBrake = 0.72;
+      }
+
       if (this.state !== "pause") {
+        // SWARM_SLOW 0.85：整体降速（2026-12-01 用户反馈"移动速度减低一点"），跑段短、停驻多
         const sp = this.def.speed * this.speedMul * (1 + ((G.session.stage || 1) - 1) * 0.16)
-          * (this.adaptiveSlow || 1) * (this.comboSpeed || 1) * (this.mSpeed || 1);   // mSpeed：花色速度差异（dash 快 / stride 慢）
+          * (this.adaptiveSlow || 1) * (this.comboSpeed || 1) * (this.mSpeed || 1) * (this._sepBrake || 1) * 0.85;   // mSpeed：花色速度差异（dash 快 / stride 慢）
         this._moveSp = sp;   // 暴露真实移动速度（px/s）给渲染层，腿部步频与其匹配
         // 撞墙后的新航向：逐步转过去（沿墙滑行），不瞬间甩头
         if (this._turnTo != null) {
@@ -1106,6 +1189,23 @@ module.exports = function (G) {
         if (bumped) { this.stateT = 0; this.stateDur = rand(this._scDur[0], this._scDur[1]); }
       }
 
+      // 重叠硬性分开（兜底）：停驻鼠原地不动（命中窗口不被推移），移动鼠让位；都在动则各让一半
+      const HardR = 60 * MS;
+      preys.forEach(q => {
+        if (q === this || q.type !== "mouse" || q.vanishT > 0) return;
+        const dx = this.x - q.x, dy = this.y - q.y;
+        const d = Math.hypot(dx, dy) || 0.001;
+        if (d >= HardR) return;
+        const push = HardR - d, nx = dx / d, ny = dy / d;
+        if (this.state !== "pause") {
+          this.x += nx * push * (q.state === "pause" ? 0.85 : 0.5);
+          this.y += ny * push * (q.state === "pause" ? 0.85 : 0.5);
+          if (q.state !== "pause") { q.x -= nx * push * 0.5; q.y -= ny * push * 0.5; }
+        } else if (q.state !== "pause") {
+          q.x -= nx * push * 0.85; q.y -= ny * push * 0.85;
+        }
+      });
+
       // 位置兜底夹在屏内
       this.x = clamp(this.x, b.x + 16 * MS, b.x + b.w - 16 * MS);
       this.y = clamp(this.y, b.y + 16 * MS, b.y + b.h - 16 * MS);
@@ -1121,7 +1221,7 @@ module.exports = function (G) {
       if (this.stage !== G.session.stage) this.enterStage(G.session.stage);
       if (this.vanishT > 0) {
         this.vanishT -= dt;
-        const p = 1 - Math.max(this.vanishT, 0) / 0.3;
+        const p = 1 - Math.max(this.vanishT, 0) / 0.6;
         this.lift = p * p * 64;
         this.fade = 1;   // 受惊滑回洞里全程可见
         if (this.vanishT <= 0) { this.vanishT = 0; this.state = "hole"; this.lift = 64; this.mT = 0; this.mState = null; }
@@ -1130,19 +1230,27 @@ module.exports = function (G) {
       if (this.mState !== this.state) {
         this.mState = this.state; this.mT = 0;
         if (this.state === "hole") {
-          this.holeWait = this.scared ? rand(0.18, 0.3)
-            : G.session.stage === 1 ? rand(0.36, 0.66) : G.session.stage === 2 ? rand(0.28, 0.5) : rand(0.18, 0.34);
+          /* 洞内等待：2026-12-01 三次反馈整体再 +0.3s（阶段③ 0.45–0.85 → 0.75–1.15，
+             阶段① 0.55–0.95 → 0.85–1.25，阶段② 0.42–0.75 → 0.72–1.05）。
+             scared（被拍中滑回洞里 → 再漏出）再 +0.2s：0.40–0.65 → 0.60–0.85，不再秒探头 */
+          this.holeWait = this.scared ? rand(0.60, 0.85)
+            : G.session.stage === 1 ? rand(0.85, 1.25) : G.session.stage === 2 ? rand(0.72, 1.05) : rand(0.75, 1.15);
         }
         if (this.state === "peek") {
           this.scared = false;
           this.peekFirst = Math.random() > 0.5 ? 1 : -1;   // 左右各看一次：先看的方向随机
           const st0 = G.MOUSE_STAGE[G.session.stage];
           const dur0 = st0.peek / Math.sqrt(Math.max(this.comboSpeed || 1, 1));
-          this.fakeAt = (st0.fakeP > 0 && Math.random() < st0.fakeP && dur0 > 1.1) ? rand(0.5, dur0 - 0.45) : -1;
+          /* 假缩回只在阶段①②出现（peek 够久才有意义）；阶段③ peek 虽已拉长到 1.4，
+             但保持原有「快速轮换无假动作」的手感，不随降速解锁 */
+          this.fakeAt = (G.session.stage !== 3 && st0.fakeP > 0 && Math.random() < st0.fakeP && dur0 > 1.1) ? rand(0.5, dur0 - 0.45) : -1;
         }
       }
       this.mT += dt;
       const stage = G.session.stage;
+      /* 出/入洞动画时长：2026-12-01 二次反馈再慢 50%（阶段③ 0.25s → 0.375s，其余 0.15s → 0.225s），
+         冒头换头朝向与缩回都更从容；探头停留时长不受影响。 */
+      const slideDur = stage >= 3 ? 0.375 : 0.225;
       if (this.state === "peek") {
         this.fade = 1;
         const st = G.MOUSE_STAGE[stage];
@@ -1150,7 +1258,7 @@ module.exports = function (G) {
         // 左右探头各一次即跑：前 45% 看一边、中 45% 看另一边，看完立即进入逃跑判定
         this.faceDir = this.mT < peekDur * 0.45 ? this.peekFirst : -this.peekFirst;
         this.y = this.hole.y;
-        const rp = Math.min(this.mT / 0.15, 1);      // 探头更快（0.24s → 0.15s），一冒头就跑
+        const rp = Math.min(this.mT / slideDur, 1);  // 探头动画（原 0.24s → 0.15s；阶段③降速到 0.25s）
         const eased = 1 - Math.pow(1 - rp, 3);
         let lift = (1 - eased) * 64;
         if (rp >= 1) {
@@ -1187,10 +1295,10 @@ module.exports = function (G) {
           this.state = "hole";
         }
       } else {
-        // hole：缩回洞内等待（0.15s 下滑后隐身）
-        if (this.mT < 0.15) this.lift = Math.pow(this.mT / 0.15, 2) * 64;
+        // hole：缩回洞内等待（下滑动画 0.15s，阶段③降速到 0.25s，之后隐身）
+        if (this.mT < slideDur) this.lift = Math.pow(this.mT / slideDur, 2) * 64;
         else this.lift = 64;
-        this.fade = this.mT < 0.15 ? 1 : 0;   // 对齐原型 hole 态 opacity=0
+        this.fade = this.mT < slideDur ? 1 : 0;   // 对齐原型 hole 态 opacity=0
         if (this.mT >= (this.holeWait || 0.7)) {
           const ni = G.pickHoleIdx(this, this.holeIdx);
           if (ni >= 0) this.setHole(ni);
@@ -1483,6 +1591,8 @@ module.exports = function (G) {
       if (this.stage !== G.session.stage) this.stage = G.session.stage;
       const baseP = G.FIREFLY[this.stage] || G.FIREFLY[1];
       /* 暗夜荧光二级卡的节奏差异：急爬追光只改运动参数，不改命中盒/判定。 */
+      /* 三兽轮巡：同屏三种动物各按自己的参数跑——按物种分流，而不是按卡。 */
+      const spKey = this.species;
       const P = G.config.ffMode === "ff-dash"
         ? Object.assign({}, baseP, {
             slow: baseP.slow * 1.28, fast: baseP.fast * 1.34,
@@ -1490,9 +1600,9 @@ module.exports = function (G) {
             fastP: Math.min(.82, (baseP.fastP || 0) + .18),
             pause: Math.max(.34, (baseP.pause || .6) * .6)
           })
-        : G.config.ffMode === "ff-ladybug"
+        : (G.config.ffMode === "ff-ladybug" || (isFfMix() && spKey === "ladybug"))
         ? Object.assign({}, baseP, (G.FF_LADYBUG || {})[this.stage] || {})
-        : G.config.ffMode === "ff-rabbit"
+        : (G.config.ffMode === "ff-rabbit" || (isFfMix() && spKey === "rabbit"))
         ? Object.assign({}, baseP, (G.FF_RABBIT || {})[this.stage] || {})
         : baseP;
       const toy = this.toy || { spd: 1, fastP: 0, gait: 1, flare: 1 };
@@ -1522,6 +1632,17 @@ module.exports = function (G) {
         this.fade = 0;
         if (this.darkT <= 0) {
           this.darkT = 0;
+          if (isFfMix()) {
+            /* 三兽轮巡：点掉的那只暗下去后，下一只从屏幕外进来（relocate 内分流）；
+               第三只（兔子）被点掉 = 一轮走完，这时才把另外两只也补进来（topUpPreys 按同屏上限 3 只补） */
+            const M = G.session.ffMix;
+            if (M && M.round === 0 && this.species === FF_MIX_ORDER[FF_MIX_ORDER.length - 1]) M.round = 1;
+            this.tp = null;
+            this.relocate(true);
+            this.fade = 1;
+            if (G.topUpPreys) G.topUpPreys();
+            return;
+          }
           this.tp = { phase: "in", t: 0 };
           this.relocate(true);
         }
@@ -1596,12 +1717,13 @@ module.exports = function (G) {
         this.pauseGlow = 0;
         this.gaitT = (this.gaitT || 0) - dt;
         if (this.gaitT <= 0) {
-          if (this.freshWalk) {
-            /* 刚亮起：第一段先走。从边缘进场要真的爬进画面（×1.15），屏内重生略短（×0.7） */
+          if (this.freshWalk || this.entering) {
+            /* 刚亮起：第一段先走。从边缘进场要真的爬进画面（×1.15），屏内重生略短（×0.7）；
+               屏幕外进场途中不停顿（否则会停在画面外），进了活动区才恢复正常走停 */
             this.freshWalk = false;
             this.fast = Math.random() < clamp((P.fastP || 0.4) + (toy.fastP || 0), 0.05, 0.85);
             this.gaitT = (this.fast ? rand(P.gait[0], P.gait[0] * 1.6) : rand(P.gait[1] * 0.8, P.gait[1] * 1.5)) * (toy.gait || 1) * (this.edgeIn ? 1.15 : 0.7) * WALK_K;
-            this.edgeIn = false;
+            this.edgeIn = !!this.entering;
           } else {
             this.pauseDur = pauseWant;
             this.pauseT = pauseWant;
@@ -1616,7 +1738,7 @@ module.exports = function (G) {
         }
       }
       const paused = this.pauseT > 0;
-      const bunny = G.config.ffMode === "ff-rabbit";
+      const bunny = spKey === "rabbit";
       // 兔子跳跃节拍：起跳→腾空→落地约 0.45s 一跳（视频 3Hz 的窸窣声就是这个节拍）
       if (bunny) {
         if (paused || (this.spd || 0) < 20) this.hopT = 0;
@@ -1637,7 +1759,18 @@ module.exports = function (G) {
       this.stepK = (this.stepK || 0) + dt * (2.6 + this.spd * 0.035) * (0.12 + 0.88 * Math.min(1, this.moveK));
 
       /* ---------- 缓慢转向 + 边界处理（先软推，贴上再镜像反弹）；停顿中朝向由调头逻辑接管 ---------- */
-      if (!paused) {
+      /* 从屏幕外进场的这一段：不软推、不夹回屏内，等身体整个进了活动区再接管 */
+      if (this.entering) {
+        const mi = 14 * MS;
+        // 轻轻朝活动区中心修正航向，别被随机转向带得越走越偏
+        const wantA = Math.atan2((T + Bm) / 2 - this.y, (L + Rt) / 2 - this.x);
+        let dA = wantA - this.driftAng;
+        while (dA > Math.PI) dA -= Math.PI * 2;
+        while (dA < -Math.PI) dA += Math.PI * 2;
+        this.driftAng += dA * Math.min(1, dt * 1.6);
+        this.crawlAng = this.driftAng;
+        if (this.x > L + mi && this.x < Rt - mi && this.y > T + mi && this.y < Bm - mi) this.entering = false;
+      } else if (!paused) {
         this.driftTurn = (this.driftTurn || 0) + rand(-1, 1) * (P.turnJit == null ? 0.75 : P.turnJit) * dt;
         this.driftTurn = Math.max(-0.5, Math.min(0.5, this.driftTurn));
         this.driftAng = (this.driftAng || 0) + this.driftTurn * dt;
@@ -1655,35 +1788,47 @@ module.exports = function (G) {
       /* ---------- 同伴避让：别叠成一坨（轻柔推离，不改航向感） ---------- */
       preys.forEach(q => {
         if (q === this || q.type !== "pool" || q.vanishT > 0) return;
+        if (this.entering) return;                      // 进场途中不被同伴推出屏外；进来后再正常避让
         const dx = this.x - q.x, dy = this.y - q.y;
         const d = Math.hypot(dx, dy);
         const keep = 96 * MS;
         if (d > 0.01 && d < keep) {
-          const push = (1 - d / keep) * 30 * MS * dt;
-          this.x = Math.min(Math.max(this.x + dx / d * push, L), Rt);
-          this.y = Math.min(Math.max(this.y + dy / d * push, T), Bm);
+          // 推力随自身速度加大（兔子冲得快，得推得更急才不会从同伴身上穿过去）
+          const push = (1 - d / keep) * (70 + (this.spd || 0) * 0.6) * MS * dt;
+          this.x += dx / d * push;
+          this.y += dy / d * push;
+          // 同时把航向往远离同伴的方向带一点，别顶着推力硬挤
+          const cross = Math.cos(this.driftAng) * dy - Math.sin(this.driftAng) * dx;
+          this.driftTurn += (cross >= 0 ? 1 : -1) * (1 - d / keep) * 1.2 * dt;
+          if (!this.entering) {
+            this.x = Math.min(Math.max(this.x, L), Rt);
+            this.y = Math.min(Math.max(this.y, T), Bm);
+          }
         }
       });
 
       /* ---------- 位移 ---------- */
       this.x += Math.cos(this.driftAng) * this.spd * dt;
       this.y += Math.sin(this.driftAng) * this.spd * dt;
-      this.x = Math.min(Math.max(this.x, L), Rt);
-      this.y = Math.min(Math.max(this.y, T), Bm);
+      if (!this.entering) {
+        this.x = Math.min(Math.max(this.x, L), Rt);
+        this.y = Math.min(Math.max(this.y, T), Bm);
+      }
       this.crawlAng = this.driftAng;
       this.vx = Math.cos(this.driftAng); this.vy = Math.sin(this.driftAng);
 
       /* ---------- 尾迹：走过的地面留几点金色碎屑（急爬时更密） ---------- */
       this.emberAcc = (this.emberAcc || 0) + this.spd * dt;
-      const lady = G.config.ffMode === "ff-ladybug";
+      const lady = G.config.ffMode === "ff-ladybug" || (isFfMix() && spKey === "ladybug");
       const emberStep = bunny ? 55 : (lady ? (this.fast ? 24 : 42) : (this.fast ? 26 : 54));
       if (this.emberAcc > emberStep) {
         this.emberAcc = 0;
         if (bunny) {
           // 尾巴下方掉星星：每跳落一颗大的，平时偶尔补小的
-          if (G.rabbitTrail) G.rabbitTrail(this.x - Math.cos(this.driftAng) * 22, this.y - Math.sin(this.driftAng) * 22);
+          // 尾迹起点挂在尾巴上，随体型缩放（22/16 是原体型下的像素偏移）
+          if (G.rabbitTrail) G.rabbitTrail(this.x - Math.cos(this.driftAng) * 22 * this.sc / 1.15, this.y - Math.sin(this.driftAng) * 22 * this.sc / 1.15);
         } else if (lady) {
-          if (G.ladybugTrail) G.ladybugTrail(this.x - Math.cos(this.driftAng) * 16, this.y - Math.sin(this.driftAng) * 16);
+          if (G.ladybugTrail) G.ladybugTrail(this.x - Math.cos(this.driftAng) * 16 * this.sc / 1.30, this.y - Math.sin(this.driftAng) * 16 * this.sc / 1.30);
         } else if (G.emberTrail) G.emberTrail(this.x - Math.cos(this.driftAng) * 10, this.y + 20);
       }
 
@@ -1715,7 +1860,7 @@ module.exports = function (G) {
        不再有「闲游 / 逃窜 / 疾冲」的随机状态：猫看到的路线就是它真实的路线，
        难度只由阶段速度、刷新间隔与折返概率控制，预判成本低、手感更接近追光点。 */
     tadSpawn() {
-      const T = G.TADPOLE || {}, b = G.bounds();
+      const T = G.TADPOLE || {}, b = G.tadBounds ? G.tadBounds() : G.bounds();
       const pad = T.entryPad || 30;
       /* pass 型再进场：从刚穿出的同一边、附近（±40px，夹到边 12%–88%）重新露头 */
       const near = this.tadNearBy; this.tadNearBy = null;
@@ -1787,7 +1932,7 @@ module.exports = function (G) {
       return side;
     }
     updateTadpole(dt, t) {
-      const T = G.TADPOLE || {}, S = G.session, b = G.bounds();
+      const T = G.TADPOLE || {}, S = G.session, b = G.tadBounds ? G.tadBounds() : G.bounds();
       const MS = Math.pow(G.platform.S || 1, 0.5);
       const stage0 = Math.min(3, S.stage || 1);
       const st0 = (G.TAD && G.TAD[stage0]) || (G.TAD && G.TAD[1]) || {};
@@ -1981,7 +2126,7 @@ module.exports = function (G) {
     }
     /* 触边折返：主航向按边反射 + ±0.34 随机，并保证新方向真的朝屏内 */
     tadFoldNow(side) {
-      const b = G.bounds(), pad = 7;
+      const b = G.tadBounds ? G.tadBounds() : G.bounds(), pad = 7;
       this.tadFolds = (this.tadFolds || 0) + 1;
       this.x = Math.max(b.x + pad, Math.min(b.x + b.w - pad, this.x));
       this.y = Math.max(b.y + pad, Math.min(b.y + b.h - pad, this.y));
@@ -2039,6 +2184,27 @@ module.exports = function (G) {
       if (G.tadpoleWake) G.tadpoleWake(this.x, this.y, true);
     }
     /* 换一个"别处"：pool 只能从屏幕边缘爬进来（不允许屏内凭空出现）；其他模式仍用随机换位 */
+    /* 屏幕外进场点：左右为主、上下少量，身体整个在活动区外 40px，朝向屏内（±0.5rad）；
+       多只同时进场时挑离同伴最远的边位（最多抽 10 次），避免一进来就挤在一起 */
+    edgeSpot() {
+      const b = G.bounds(), MS = Math.pow(G.platform.S || 1, 0.5);
+      const out = 40 * MS;
+      const others = preys.filter(q => q !== this && q.type === "pool" && !(q.darkT > 0) && !(q.vanishT > 0));
+      let best = null, bestD = -1;
+      for (let i = 0; i < 10; i++) {
+        const r = Math.random();
+        let cx, cy, ang;
+        if (r < 0.36)      { cx = b.x - out;        cy = rand(b.y + b.h * 0.15, b.y + b.h * 0.85); ang = rand(-0.5, 0.5); }
+        else if (r < 0.72) { cx = b.x + b.w + out;  cy = rand(b.y + b.h * 0.15, b.y + b.h * 0.85); ang = Math.PI + rand(-0.5, 0.5); }
+        else if (r < 0.86) { cx = rand(b.x + b.w * 0.15, b.x + b.w * 0.85); cy = b.y - out;        ang = Math.PI / 2 + rand(-0.5, 0.5); }
+        else               { cx = rand(b.x + b.w * 0.15, b.x + b.w * 0.85); cy = b.y + b.h + out;  ang = -Math.PI / 2 + rand(-0.5, 0.5); }
+        let dmin = 9999;
+        for (let k = 0; k < others.length; k++) dmin = Math.min(dmin, Math.hypot(others[k].x - cx, others[k].y - cy));
+        if (dmin > bestD) { bestD = dmin; best = { x: cx, y: cy, ang }; }
+        if (dmin > 160 * MS) break;
+      }
+      return best;
+    }
     relocate(fresh) {
       /* 蝌蚪有独立的边缘进场规则：不沿用「离原位最远」的通用换位。 */
       if (this.type === "tadpole") { this.tadSpawn(); return; }
@@ -2046,7 +2212,15 @@ module.exports = function (G) {
       const inset = 40 * Math.pow(G.platform.S || 1, 0.4);
       const far = Math.min(b.w, b.h) * 0.42;
       let nx = this.x, ny = this.y;
-      if (this.type === "pool" || this.type === "tadpole") {
+      if (fresh && this.type === "pool" && isFfMix()) {
+        /* 三兽轮巡：重生 = 从屏幕外爬/跳进来（不是原地亮起） */
+        const e = this.edgeSpot();
+        nx = e.x; ny = e.y;
+        this.driftAng = e.ang;
+        this.driftTurn = 0;
+        this.entering = true;
+        this.edgeIn = true;
+      } else if (this.type === "pool" || this.type === "tadpole") {
         /* 荧光/蝌蚪消失后必须从边上爬回来（PRD 4.6）：贴在活动区边缘出生、朝向屏内，
            左右边为主（横屏地面），上下边少量；离原位太近就重抽，避免"原地消失又原地出现" */
         const pad = inset * 0.75;
@@ -2251,7 +2425,8 @@ module.exports = function (G) {
         : 1;              // 激光光点小：命中区外扩 25% 好拍
       const fMin = this.type === "butterfly" ? 0.25 : 0.4;
       if (this.fade < fMin) return false;
-      const hw = this.baseW * this.sc * (this.sxMul || 1) / 2 * bPad, hh = this.baseH * this.sc / 2 * bPad;
+      const hs = this.hitScale || this.sc;            // 兔子/瓢虫：视觉缩小、命中盒按 hitScale
+      const hw = this.baseW * hs * (this.sxMul || 1) / 2 * bPad, hh = this.baseH * hs / 2 * bPad;
       const cy = this.y;
       if (Math.abs(x - this.x) > hw || Math.abs(y - cy) > hh) return false;
       if (this.type === "mouse") {
@@ -2369,8 +2544,8 @@ module.exports = function (G) {
       } else if (this.type === "pool") {
         // 第一版荧光 / 荧光瓢虫：都自带底光/旋转/淡入淡出，按二级卡分流到不同画法
         ctx.translate(this.x, this.y - (this.hopOff || 0));
-        if (G.config.ffMode === "ff-ladybug") G.draw.ladybugLight(ctx, this, t);
-        else if (G.config.ffMode === "ff-rabbit") G.draw.rabbitLight(ctx, this, t);
+        if (this.species === "ladybug") G.draw.ladybugLight(ctx, this, t);
+        else if (this.species === "rabbit") G.draw.rabbitLight(ctx, this, t);
         else G.draw.poolLight(ctx, this, t);
       } else if (this.type === "tadpole") {
         /* D.tadpole 用绝对坐标画尾链；这里不能再 translate，否则会被平移两次画到屏外。 */
@@ -2402,11 +2577,12 @@ module.exports = function (G) {
           }
           ctx.restore();
         } else if (this.type === "fish" && inSchoolMode()) {
-          const gr = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, 26 * (this.sc || 1));
-          gr.addColorStop(0, "rgba(225,246,255,.42)");
+          // 深海里的一点体光，压淡：以前是"彗星光点"才需要大白晕，现在要让鱼的轮廓读得出来
+          const gr = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, 20 * (this.sc || 1));
+          gr.addColorStop(0, "rgba(215,240,255,.12)");
           gr.addColorStop(1, "rgba(205,238,255,0)");
           ctx.fillStyle = gr;
-          ctx.beginPath(); ctx.arc(this.x, this.y, 26 * (this.sc || 1), 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(this.x, this.y, 20 * (this.sc || 1), 0, Math.PI * 2); ctx.fill();
         }
         // hop 绒线拖尾（毛线球式轨迹）：画在鱼身后面
         if (this.trail && this.trail.length > 1) {
@@ -2486,14 +2662,18 @@ module.exports = function (G) {
     /* 青蛙跳：开局数量跟「猎物数量」设置走（1–5，受荷叶数封顶），与 stageTargetCount 同源；
        场景此时已建好（pads 就位），所以能算出真实上限。 */
     if (G.config.targetType === "frog") {
+      frogLeapAt = -1e9;                  // 新一局清掉上一局的起闸门时刻
       const n = G.stageTargetCount();
       for (let i = 0; i < n; i++) preys.push(new Prey("frog"));
       return;
     }
     // 暗夜荧光：数量由二级页面增减（默认 1，最多 7）；
+    //   三兽轮巡（ff-mix）：开局固定 1 只（第一轮依次登场），之后由 topUpPreys 按阶段上限补到 3 只；
     // 蝌蚪快跑：按二级卡页「蝌蚪数量」（单条 1 / 多条按阶段 1→3，与 stageTargetCount 同源）；
     // 其余玩法仍按单只/多只两档。
-    const n = G.config.targetType === "pool"
+    const n = G.config.targetType === "pool" && isFfMix()
+      ? 1
+      : G.config.targetType === "pool"
       ? Math.max(1, Math.min(7, Math.round(Number(G.config.ffCount) || 1)))
       : G.config.targetType === "tadpole"
         ? G.stageTargetCount()
@@ -2511,7 +2691,7 @@ module.exports = function (G) {
       for (let i = 0; i < n; i++) preys.push(new Prey(G.config.targetType));
     }
   };
-  G.clearPreys = () => { preys.length = 0; };
+  G.clearPreys = () => { preys.length = 0; frogLeapAt = -1e9; };
 
   /* 多只模式：猎物同时在场数量随阶段循序渐进（①3 → ②5 → ③7，上限 7）；单只模式不变。
      捕鼠按洞口数封顶（至少留 1 个空洞供轮换）。 */
@@ -2528,7 +2708,14 @@ module.exports = function (G) {
         : ({ 1: 6, 2: 9, 3: 12 })[G.session.stage] || 6;
     }
     // 暗夜荧光：整局保持二级页面设定的数量（默认 1，最多 7）。
-    if (G.config.targetType === "pool") return Math.max(1, Math.min(7, Math.round(Number(G.config.ffCount) || 1)));
+    if (G.config.targetType === "pool") {
+      // 三兽轮巡：第一轮 1 只依次登场；一轮走完固定 3 只同台（每种各一，不读数量设置）
+      if (isFfMix()) {
+        const M = (G.session && G.session.ffMix) || { round: 0 };
+        return M.round > 0 ? FF_MIX_ORDER.length : 1;
+      }
+      return Math.max(1, Math.min(7, Math.round(Number(G.config.ffCount) || 1)));
+    }
     /* 青蛙跳：同屏数量直接跟「猎物数量」设置走（单只 1 / 多只 3，二级页还能 ± 到 5），
        不再按阶段自动 3→4→5；仍受荷叶数封顶（留 1 片空叶供轮换，漂着/正沉的叶不计）。
        必须放在下面的 `preyCount===1 → 0` 之前，否则单只设置下会被判成"不补点"。 */

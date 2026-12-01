@@ -406,7 +406,8 @@ module.exports = function (G) {
       ctx.fillStyle = lg;
       ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx + 56, 0); ctx.lineTo(lx + 130, H); ctx.lineTo(lx + 30, H); ctx.closePath(); ctx.fill();
     }
-    // 鱼群巡游：鱼团底一大团银白柔光（把整群鱼托成"一团亮光"；画在鱼层之下）
+    // 鱼群巡游：鱼团底一圈很淡的"饵球"微光（画在鱼层之下）。
+    // 2026-11-30 鱼改成真鱼后，原来 ≥130px/.30 的大白晕会把鱼身洗成一片白，这里压淡收小。
     if (th.decor === "school") {
       const fish = (G.preys || []).filter(q => q.type === "fish" && q.vx != null);
       if (fish.length) {
@@ -415,10 +416,10 @@ module.exports = function (G) {
         cx /= fish.length; cy /= fish.length;
         let r = 0;
         fish.forEach(f => { r = Math.max(r, Math.hypot(f.x - cx, f.y - cy)); });
-        const rr = Math.max(r * 1.9, 130);
+        const rr = Math.max(r * 1.5, 96);
         const gg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rr);
-        gg.addColorStop(0, "rgba(228,246,255,.30)");
-        gg.addColorStop(0.55, "rgba(190,232,255,.13)");
+        gg.addColorStop(0, "rgba(228,246,255,.13)");
+        gg.addColorStop(0.55, "rgba(190,232,255,.05)");
         gg.addColorStop(1, "rgba(190,232,255,0)");
         ctx.fillStyle = gg;
         ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.fill();
@@ -2453,15 +2454,18 @@ module.exports = function (G) {
   /* 兔子被拍中：视频里是一簇橙/蓝/黄/红的实心五角星先聚团、再散成小星点飘走。
      只有命中瞬间出现，不做周边常驻星装饰。 */
   const RB_STAR_COLORS = ["#FF8A1E", "#2E9BFF", "#FFD21E", "#FF3B30", "#FFB03A", "#4FB8FF"];
-  G.lightPop = (x, y, big, species) => {
+  G.lightPop = (x, y, big, species, size) => {
     const lady = species === "ladybug";
+    // 星星大小跟着被拍的玩具体型走（兔子/瓢虫缩小 40% 后星星不再比身体还大）；
+    // 以兔子原体型 sc=1.15 为基准 1.0，夹在 0.55–1.3，手机/平板都不过大过小
+    const k = Math.max(0.55, Math.min(1.3, (size || 1.15) / 1.15));
     const bunny = species === "rabbit";          // 荧光兔子：视频结尾是一圈更大的橙/蓝大星星
     const n = bunny ? 26 : (lady ? 20 : (big ? 16 : 12));
     for (let i = 0; i < n; i++) {
       const a = rand(0, Math.PI * 2), sp = rand(95, bunny ? 380 : ((big || lady) ? 320 : 255));
       PUSH(fx.droplets, {
         x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(10, 55),
-        r: rand(10, bunny ? 30 : ((big || lady) ? 24 : 18)), life: rand(0.45, 0.80),
+        r: rand(10, bunny ? 30 : ((big || lady) ? 24 : 18)) * k, life: rand(0.45, 0.80),
         star: true, rot: rand(0, Math.PI * 2), spin: rand(-3.5, 3.5),
         c1: RB_STAR_COLORS[i % RB_STAR_COLORS.length],
         edge: "rgba(78,32,8,.55)"
@@ -2472,7 +2476,7 @@ module.exports = function (G) {
       const a = rand(0, Math.PI * 2), sp = rand(120, 330);
       PUSH(fx.droplets, {
         x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(0, 60),
-        r: rand(4.0, bunny ? 12 : (lady ? 10 : 8.0)), life: rand(0.50, 0.90),
+        r: rand(4.0, bunny ? 12 : (lady ? 10 : 8.0)) * k, life: rand(0.50, 0.90),
         star: true, rot: rand(0, Math.PI * 2), spin: rand(-5, 5),
         c1: RB_STAR_COLORS[(i + 2) % RB_STAR_COLORS.length],
         edge: "rgba(78,32,8,.40)"
@@ -2480,7 +2484,7 @@ module.exports = function (G) {
     }
     if (lady || bunny) {
       // 瓢虫被点中：身下那团暖橙光先炸开（视频里最后一秒的亮橙闪），再落星星
-      PUSH(fx.shockwaves, { x, y, r: 10, life: 0.45, speed: bunny ? 320 : 260, w: 26, color: bunny ? "rgba(255,200,110,.60)" : "rgba(255,176,96,.55)", glow: true }, 12);
+      PUSH(fx.shockwaves, { x, y, r: 10 * k, life: 0.45, speed: (bunny ? 320 : 260) * k, w: 26 * k, color: bunny ? "rgba(255,200,110,.60)" : "rgba(255,176,96,.55)", glow: true }, 12);
     }
     fx.flash = Math.max(fx.flash, bunny ? 0.17 : ((big || lady) ? 0.14 : 0.09));
   };

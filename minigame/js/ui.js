@@ -1292,7 +1292,8 @@ module.exports = function (G) {
       { label: "召唤猫咪", icon: "cat", cb: () => { G.ensureAudio(); G.stopSummonMusic(); G.summonKindIdx = 0; G.switchScreen("summon"); } },
       { label: "电子猫粮", icon: "bowl", cb: () => G.feederEnter() },
       { label: "猫咪状态", icon: "heart", key: "home-sound", cb: () => G.openSound() },
-      { label: "捕猎记录", icon: "chart", cb: () => G.openModal("records") }
+      { label: "捕猎记录", icon: "chart", cb: () => G.openModal("records") },
+      { label: "好友排行", icon: "trophy", cb: () => G.openModal("lb") }
     ];
     const rowX = edgeL + (land ? availW * .11 : 0), rowW = land ? availW * .78 : availW;
     /* 底栏：落在照片底上的半透明白胶囊（带柔和投影，不用描边青绿） */
@@ -1304,14 +1305,23 @@ module.exports = function (G) {
     ctx.strokeStyle = "rgba(255,255,255,.78)"; ctx.lineWidth = 1.2;
     rrPath(rowX + .6, bottomY + .6, rowW - 1.2, bottomH - 1.2, Math.min(22, bottomH * .44)); ctx.stroke();
     const cellW = rowW / rowBtns.length;
-    const homeIconColor = { cat: "#2a6f63", bowl: "#2a6f63", heart: "#2a6f63", chart: "#2a6f63" };
+    const homeIconColor = { cat: "#2a6f63", bowl: "#2a6f63", heart: "#2a6f63", chart: "#2a6f63", trophy: "#b8791a" };
     rowBtns.forEach((item, i) => {
       const x = rowX + i * cellW;
       if (i > 0) { ctx.strokeStyle = "rgba(122,108,88,.20)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, bottomY + 14); ctx.lineTo(x, bottomY + bottomH - 14); ctx.stroke(); }
       const compact = cellW < 116;
-      drawVecIcon(item.icon, x + cellW * (compact ? .2 : .27), bottomY + bottomH / 2, F(compact ? 22 : 26), homeIconColor[item.icon] || C.ink2);
-      const cellFs = fitFont(item.label, Math.min(F(compact ? 13 : 15), bottomH * .36), cellW * .62, "normal");
-      text(item.label, x + cellW * (compact ? .68 : .62), bottomY + bottomH / 2, cellFs + "px sans-serif", "#2b3230");
+      if (compact) {
+        /* 竖屏 / 窄横屏 5 格：图标在上、文字在下，各自整格居中。
+           旧版横排（图标 .2w + 文字 .68w）在 5 格下必然撞字，必须竖排。
+           2026-12-01 用户反馈字号再大点：图标 20→23、文字 12→14（fitFont 仍按格宽兜底不溢出）。 */
+        drawVecIcon(item.icon, x + cellW / 2, bottomY + bottomH * .31, F(23), homeIconColor[item.icon] || C.ink2);
+        const cellFs = fitFont(item.label, Math.min(F(14), bottomH * .30), cellW * .92, "normal");
+        text(item.label, x + cellW / 2, bottomY + bottomH * .74, cellFs + "px sans-serif", "#2b3230");
+      } else {
+        drawVecIcon(item.icon, x + cellW * .27, bottomY + bottomH / 2, F(29), homeIconColor[item.icon] || C.ink2);
+        const cellFs = fitFont(item.label, Math.min(F(17), bottomH * .40), cellW * .62, "normal");
+        text(item.label, x + cellW * .62, bottomY + bottomH / 2, cellFs + "px sans-serif", "#2b3230");
+      }
       btn(x, bottomY, cellW, bottomH, item.cb);
     });
   };
@@ -1388,9 +1398,11 @@ module.exports = function (G) {
   function drawBgPreview(c, key, x, y, w, h) {
     c.save();
     G.rr(c, x, y, w, h, 12); c.clip();
-    if (key === "ff-walk" || key === "ff-dash") {
-      /* 暗夜荧光二级卡：暗夜石板 + 会呼吸的荧光小虫；急爬卡多两道尾迹。 */
+    if (key === "ff-walk" || key === "ff-dash" || key === "ff-mix") {
+      /* 暗夜荧光二级卡：暗夜石板 + 会呼吸的荧光小虫；急爬卡多两道尾迹；
+         三兽轮巡卡在虫子后面再排上瓢虫和兔子（按出场顺序，体型比与局内一致）。 */
       const dash = key === "ff-dash";
+      const mix = key === "ff-mix";
       const sg = c.createLinearGradient(0, y, 0, y + h);
       sg.addColorStop(0, "#3b2a19"); sg.addColorStop(.55, "#24170e"); sg.addColorStop(1, "#160c07");
       c.fillStyle = sg; c.fillRect(x, y, w, h);
@@ -1398,7 +1410,7 @@ module.exports = function (G) {
       c.strokeStyle = "rgba(8,3,1,.45)"; c.lineWidth = 1.3;
       for (let gx = x; gx <= x + w; gx += cell) { c.beginPath(); c.moveTo(gx, y); c.lineTo(gx, y + h); c.stroke(); }
       for (let gy = y; gy <= y + h; gy += cell) { c.beginPath(); c.moveTo(x, gy); c.lineTo(x + w, gy); c.stroke(); }
-      const cx0 = x + w * .5, cy0 = y + h * .48, s0 = Math.min(w, h) / 108;
+      const cx0 = x + (mix ? w * .30 : w * .5), cy0 = y + h * .48, s0 = Math.min(w, h) / 108 * 0.6; // 卡内动物整体缩小 40%
       c.save(); c.globalCompositeOperation = "lighter";
       for (let i = 0; i < 9; i++) {
         const px = x + w * (.1 + ((i * 31) % 82) / 100), py = y + h * (.12 + ((i * 47) % 76) / 100);
@@ -1414,6 +1426,24 @@ module.exports = function (G) {
         }
       }
       G.draw.icon(c, "pool", cx0, cy0, s0);
+      if (mix) {
+        const r0 = Math.min(w, h) / 108 * 33 * 0.6;      // 小虫局内绘制半径对应的预览像素（同步缩小 40%，保持体型比）
+        c.save();
+        c.translate(x + w * .60, y + h * .46);
+        G.draw.ladybugLight(c, { sc: r0 * 0.78 / 42, crawlAng: -Math.PI * 0.62, pauseT: 0, ph: 0.5, pulseK: 0.7, _headAng: -Math.PI * 0.62 }, 0.7);
+        c.restore();
+        c.save();
+        c.translate(x + w * .86, y + h * .54);
+        G.draw.rabbitLight(c, { sc: r0 * 0.69 / 42, crawlAng: Math.PI * 0.8, pauseT: 0, ph: 0.5, pulseK: 0.7, spd: 205, hopT: 0.5, _headAng: Math.PI * 0.8 }, 0.7);
+        c.restore();
+        // 出场顺序的小箭头：虫 → 瓢虫 → 兔子
+        c.strokeStyle = "rgba(255,230,160,.55)"; c.lineWidth = Math.max(1, w / 220); c.lineCap = "round";
+        for (const ax of [0.45, 0.73]) {
+          const axx = x + w * ax, ayy = y + h * .70;
+          c.beginPath(); c.moveTo(axx - w * .03, ayy); c.lineTo(axx + w * .03, ayy);
+          c.moveTo(axx + w * .015, ayy - h * .04); c.lineTo(axx + w * .03, ayy); c.lineTo(axx + w * .015, ayy + h * .04); c.stroke();
+        }
+      }
     } else if (key === "ff-ladybug") {
       /* 荧光瓢虫二级卡：深色枯叶地 + 红壳黄足的瓢虫，和游戏内同一只。 */
       const sg = c.createLinearGradient(0, y, 0, y + h);
@@ -1436,7 +1466,7 @@ module.exports = function (G) {
       const vg = c.createRadialGradient(x + w * .5, y + h * .48, 0, x + w * .5, y + h * .5, Math.max(w, h) * .72);
       vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.42)");
       c.fillStyle = vg; c.fillRect(x, y, w, h);
-      const s0 = Math.min(w, h) / 152;
+      const s0 = Math.min(w, h) / 152 * 0.6; // 卡内瓢虫缩小 40%
       c.save();
       c.translate(x + w * .5, y + h * .52);
       c.scale(s0, s0);
@@ -1463,7 +1493,7 @@ module.exports = function (G) {
       const vg = c.createRadialGradient(x + w * .5, y + h * .48, 0, x + w * .5, y + h * .5, Math.max(w, h) * .72);
       vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.42)");
       c.fillStyle = vg; c.fillRect(x, y, w, h);
-      const s0 = Math.min(w, h) / 150;
+      const s0 = Math.min(w, h) / 150 * 0.6; // 卡内兔子与星尾同步缩小 40%
       // 星尾：几颗大小不一的橙色小星落在兔子身后
       const STARS = [[-0.95, 0.55, 9, 0.3], [-1.45, 0.25, 5, 1.2], [-1.95, 0.75, 7, 2.0], [-2.45, 0.35, 3.5, 0.8]];
       STARS.forEach(st => {
@@ -1482,7 +1512,8 @@ module.exports = function (G) {
       c.save();
       c.translate(x + w * .52, y + h * .52);
       c.scale(s0, s0);
-      G.draw.rabbitLight(c, { sc: 1, crawlAng: Math.PI * 0.78, pauseT: 0, ph: 0.5, pulseK: 0.7, spd: 205, stepK: 1.2, _headAng: Math.PI * 0.78 }, 0.7);
+      // 卡面取腾空最高点（hopT=0.5）：耳朵翻出青蓝内侧，最有辨识度；体型比小虫略小，与局内一致
+      G.draw.rabbitLight(c, { sc: 0.85, crawlAng: Math.PI * 0.78, pauseT: 0, ph: 0.5, pulseK: 0.7, spd: 205, hopT: 0.5, _headAng: Math.PI * 0.78 }, 0.7);
       c.restore();
     } else if (key === "bf-garden" || key === "bf-white") {
       /* 蝴蝶二级卡：花园彩蝶 / 素白蝴蝶，直接复用游戏内蝴蝶绘制。 */
@@ -1525,7 +1556,7 @@ module.exports = function (G) {
         }
         c.restore();
       }
-      G.draw.icon(c, "laser", cx0, cy0, Math.min(w, h) / 78);
+      G.draw.icon(c, "laser", cx0, cy0, Math.min(w, h) / 78 * 0.7); // 卡内激光点缩小 30%
     } else if (key === "tadpole" || key === "paper") {
       /* 白纸墨影：纯白卡面 + 一条折返轨迹 + 黑色剪影。
          轨迹用虚线画，折点打淡环并标 +2，一屏说清「触边折返 / 折返时更好拍」。 */
@@ -1615,16 +1646,20 @@ module.exports = function (G) {
       [[0.25, 0.3, 0.2], [0.7, 0.55, 0.16], [0.45, 0.82, 0.13]].forEach(sp => {
         c.beginPath(); c.ellipse(x + w * sp[0], y + h * sp[1], w * sp[2], h * sp[2] * 0.7, 0.5, 0, Math.PI * 2); c.fill();
       });
-      const miniMouse = (mx, my, ms, rot) => {
-        // 直接复用游戏内的俯视鼠绘制：预览与实机造型完全一致
+      const miniMouse = (mx, my, ms, rot, vk) => {
+        // 造型来源与局内完全一致：传真实花色变体 + scurry 态，走同一条渲染管线
+        // （mouseVar → 视频关键帧 run 帧）。旧写法 fake prey 无 mouseVar，恒为 house 单一花色，
+        // 资产未就绪时还会落回矢量鼠，与局内 6 花色造型对不上（2026-12-01 用户反馈）。
+        const v = (G.MOUSE_VARIANTS || []).find(vv => vv.key === vk) || (G.MOUSE_VARIANTS || [])[0];
         c.save(); c.translate(mx, my); c.rotate(rot || 0); c.scale(ms, ms);
         c.translate(-60, -50);
-        G.draw.mouseTop(c, { phase: mx * 0.01 }, 1.2);
+        G.draw.mouseTop(c, { phase: mx * 0.01, mouseVar: v, state: "scurry", _visAng: 0, _moveSp: 150 }, 1.2);
         c.restore();
       };
-      miniMouse(x + w * 0.30, y + h * 0.42, 0.42, Math.PI / 2);
-      miniMouse(x + w * 0.60, y + h * 0.68, 0.38, -Math.PI / 2 + 0.3);
-      miniMouse(x + w * 0.78, y + h * 0.26, 0.33, 0.2);
+      // 三只 = 三种花色（老仓棕 / 炭胆黑 / 霜尖白），与局内同款花色、同款相对体型
+      miniMouse(x + w * 0.30, y + h * 0.42, 0.42, Math.PI / 2, "house");
+      miniMouse(x + w * 0.60, y + h * 0.68, 0.38, -Math.PI / 2 + 0.3, "charcoal");
+      miniMouse(x + w * 0.78, y + h * 0.26, 0.33, 0.2, "albino");
     } else if (key === "plaid") {
       c.fillStyle = "#0f1410"; c.fillRect(x, y, w, h);
       c.strokeStyle = "rgba(178,206,178,.10)"; c.lineWidth = 1;
@@ -1948,7 +1983,7 @@ module.exports = function (G) {
 
     /* ---- 纵向：卡片 + 指示点 + 底部设置面板 ---- */
     const vert = !land;
-    const panelH = vert ? F(150) : F(94);
+    const panelH = vert ? F(178) : F(132);
     const panelW = edgeR - edgeL;
     const panelY = H - safe.bottom - F(10) - panelH;
     const dotY = panelY - F(18), dotR = F(4), dsp = F(20);
@@ -2079,12 +2114,33 @@ module.exports = function (G) {
     const btnW = vert ? Math.min(F(230), panelW * .74) : Math.min(F(212), panelW * .28);
     const btnH = F(46);
     const btnX = vert ? cx0 - btnW / 2 : edgeR - F(14) - btnW;
-    const btnY = vert ? panelY + panelH - btnH - F(12) : panelY + (panelH - btnH) / 2;
-    const settingsTop = vert ? panelY + F(10) : panelY + F(14);
+    /* 竖屏：按钮在面板底部（时长行下方）；横屏：按钮与第一行控件同行 */
+    const btnY = vert ? panelY + panelH - btnH - F(10) : panelY + F(12);
+    const settingsTop = vert ? panelY + F(10) : panelY + F(12);
     const settingsW = vert ? panelW - F(20) : panelW - btnW - F(36);
-    const colW = settingsW / 3;
-    const colX = [edgeL + F(10), edgeL + F(10) + colW, edgeL + F(10) + colW * 2];
-    const lblFs = F(11);
+    const colN = 3;
+    const colW = settingsW / colN;
+    const colX = [];
+    for (let i = 0; i < colN; i++) colX.push(edgeL + F(10) + colW * i);
+    /* 时长单独一行：竖屏占整行，横屏跨前两列；声音开关保持在原来的第三列位置 */
+    const durTop = settingsTop + F(52);
+    const lblFs = F(13);
+    /* 分段选择：label + 一排胶囊选项，选中项浅绿底（与原「游戏速度」样式一致） */
+    const seg = (label, x, topY, w, opts, curVal, onPick) => {
+      text(label, x, topY + F(12), lblFs + "px sans-serif", C.ink2, "left");
+      const sy = topY + F(24), sh = F(24);
+      const sw = (w - F(8) - (opts.length - 1) * F(4)) / opts.length;
+      opts.forEach((o, i) => {
+        const ox = x + F(4) + i * (sw + F(4)), on = o.v === curVal;
+        if (on) {
+          ctx.fillStyle = "rgba(214,235,218,.88)";
+          G.rr(ctx, ox, sy, sw, sh, sh / 2); ctx.fill();
+        }
+        const fs = fitFont(o.l, F(14), sw - F(6), "normal");
+        text(o.l, ox + sw / 2, sy + sh / 2, fs + "px sans-serif", on ? C.tealDeep : C.ink2);
+        btn(ox, sy, sw, sh, () => onPick(o.v));
+      });
+    };
     /* 「当前展示卡」是底部面板的基准（数量控件形态 + 猎物/量词/环境音文案）：
        玩法卡页上用户翻到哪张卡就以哪张为准，不再等点「开始游戏」确认 targetType 后才跟着变。 */
     const selCard = list[((P.idx % n) + n) % n] || list[0];
@@ -2094,20 +2150,12 @@ module.exports = function (G) {
     const term = Object.assign({}, PLAY_TERM[selTarget] || PLAY_TERM.fish);   // 当前玩法的猎物/量词/环境音文案
     if (selTarget === "pool" && selCard.key === "ff-ladybug") term.prey = "瓢虫";   // 同组三张卡：小虫 / 瓢虫 / 兔子
     if (selTarget === "pool" && selCard.key === "ff-rabbit") term.prey = "兔子";
+    if (selTarget === "pool" && selCard.key === "ff-mix") term.prey = "小动物";
 
     // 游戏速度（舒缓 / 适中 / 活泼 → easy / normal / hard）
-    text("游戏速度", colX[0], settingsTop + F(12), lblFs + "px sans-serif", C.ink2, "left");
-    const speeds = [{ l: "舒缓", v: "easy" }, { l: "适中", v: "normal" }, { l: "活泼", v: "hard" }];
-    const sw = (colW - F(26)) / 3, sy = settingsTop + F(24), sh = F(24);
-    speeds.forEach((sp, i) => {
-      const ox = colX[0] + i * (sw + F(4)), on = G.config.difficulty === sp.v;
-      if (on) {
-        ctx.fillStyle = "rgba(214,235,218,.88)";
-        G.rr(ctx, ox, sy, sw, sh, sh / 2); ctx.fill();
-      }
-      text(sp.l, ox + sw / 2, sy + sh / 2, F(12) + "px sans-serif", on ? C.tealDeep : C.ink2);
-      btn(ox, sy, sw, sh, () => { G.config.difficulty = sp.v; G.saveConfig(); G.playTick(); });
-    });
+    seg("游戏速度", colX[0], settingsTop, colW,
+      [{ l: "舒缓", v: "easy" }, { l: "适中", v: "normal" }, { l: "活泼", v: "hard" }],
+      G.config.difficulty, v => { G.config.difficulty = v; G.saveConfig(); G.playTick(); });
 
     // 猎物数量：控件形态按「当前展示卡」判定（G.countModeFor，与 prey.js 的数量分支同步），
     // 翻到不支持调数量的卡时立即变化，不再等点「开始游戏」确认 targetType 后才跟着变。
@@ -2122,7 +2170,8 @@ module.exports = function (G) {
        - mouse + swarm：群鼠乱窜——同屏数量由阶段固定为 4/5/6，preyCount 不生效。 */
     const countNote = countMode === "auto"
       ? ((group && group.count === "fixed") ? "固定 1 只"
-        : (selTarget === "tadpole") ? "自动 1–3 只" : "自动 4–6 只")
+        : (selTarget === "tadpole") ? "自动 1–3 只"
+        : (selCard.key === "ff-mix") ? "依次登场 · 一轮后 3 只同台" : "自动 4–6 只")
       : null;
     const isTadNow = countMode === "tad";
     const countLbl = countMode === "exact" ? term.prey + "数量" : "猎物数量";
@@ -2131,12 +2180,12 @@ module.exports = function (G) {
     const os = F(24), oy = settingsTop + F(24);
     if (countMode === "auto") {
       const t = countNote;
-      ctx.font = F(13) + "px sans-serif";
+      ctx.font = F(15) + "px sans-serif";
       const tw = ctx.measureText(t).width;
       const bw = Math.min(colW - F(10), tw + F(22));
       ctx.fillStyle = "rgba(214,235,218,.62)";
       G.rr(ctx, colX[1] + F(4), oy - F(2), bw, os + F(4), F(10)); ctx.fill();
-      text(t, colX[1] + F(4) + bw / 2, oy + os / 2, F(13) + "px sans-serif", C.tealDeep);
+      text(t, colX[1] + F(4) + bw / 2, oy + os / 2, F(15) + "px sans-serif", C.tealDeep);
     } else if (isTadNow) {
       /* 蝌蚪快跑「猎物数量」：两档选项卡（单条 / 多条）。
          外观与「小鱼游 / 蝴蝶 / 激光」的 binary「单只 / 多只」按钮完全一致——
@@ -2155,7 +2204,7 @@ module.exports = function (G) {
           ctx.fillStyle = "rgba(214,235,218,.88)";
           G.rr(ctx, ox, oy, bw, os, os / 2); ctx.fill();
         }
-        text(sp.l, ox + bw / 2, oy + os / 2, F(12) + "px sans-serif", on ? C.tealDeep : C.ink2);
+        text(sp.l, ox + bw / 2, oy + os / 2, F(14) + "px sans-serif", on ? C.tealDeep : C.ink2);
         btn(ox, oy, bw, os, () => {
           G.config[tadKey] = sp.v; G.saveConfig(); G.playTick();
         });
@@ -2173,7 +2222,7 @@ module.exports = function (G) {
           ctx.fillStyle = "rgba(214,235,218,.88)";
           G.rr(ctx, ox, oy, bw, os, os / 2); ctx.fill();
         }
-        text(sp.l, ox + bw / 2, oy + os / 2, F(12) + "px sans-serif", on ? C.tealDeep : C.ink2);
+        text(sp.l, ox + bw / 2, oy + os / 2, F(14) + "px sans-serif", on ? C.tealDeep : C.ink2);
         btn(ox, oy, bw, os, () => {
           G.config[countKey] = sp.v; G.saveConfig(); G.playTick();
         });
@@ -2200,11 +2249,21 @@ module.exports = function (G) {
         });
       });
       text(countNow() + " " + term.unit, (minusX + plusX + os) / 2, oy + os / 2,
-        F(15) + "px sans-serif", C.ink);
+        F(17) + "px sans-serif", C.ink);
     }
 
+    // 时长（与首页设置抽屉同源：duration / infinite 两个键，两处所见即所得）
+    seg("时长", colX[0], durTop, vert ? settingsW : colW * 2,
+      [{ l: "1分", v: 60 }, { l: "3分", v: 180 }, { l: "5分", v: 300 }, { l: "无限", v: 0 }],
+      G.config.infinite ? 0 : G.config.duration,
+      v => {
+        if (v === 0) G.config.infinite = true;
+        else { G.config.infinite = false; G.config.duration = v; }
+        G.saveConfig(); G.playTick();
+      });
+
     /* 蝌蚪卡：第三列换成「蝌蚪造型」——四种黑白造型可点选，跨局记忆。
-       非蝌蚪卡仍显示原来的环境音开关。（selCard 在数量控件段已按当前展示卡求出） */
+       非蝌蚪卡第三列仍是原来的环境音开关（位置不变）。（selCard 在数量控件段已求出） */
     const isTadCard = !!(group && group.targetByKey && group.targetByKey[selCard.key] === "tadpole");
     if (isTadCard) {
       const styles = G.TAD_STYLES || [];
@@ -2237,7 +2296,7 @@ module.exports = function (G) {
     G.rr(ctx, tgX, tgY, tgW, tgH, tgH / 2); ctx.fill();
     ctx.fillStyle = "#ffffff";
     ctx.beginPath(); ctx.arc(tgX + (soundOn ? tgW - tgH / 2 : tgH / 2), tgY + tgH / 2, tgH / 2 - F(2), 0, Math.PI * 2); ctx.fill();
-    text(soundOn ? "已开启" : "已关闭", tgX + tgW + F(8), tgY + tgH / 2, F(12) + "px sans-serif", C.ink2, "left");
+    text(soundOn ? "已开启" : "已关闭", tgX + tgW + F(8), tgY + tgH / 2, F(14) + "px sans-serif", C.ink2, "left");
     btn(tgX - F(4), tgY - F(4), tgW + F(92), tgH + F(8), () => {
       G.config.sound = !soundOn; G.saveConfig(); G.playTick();
     });
@@ -2261,9 +2320,9 @@ module.exports = function (G) {
 
     if (!vert) {
       text("建议每次玩耍 5-10 分钟，注意让猫咪休息", edgeL + F(12), panelY + panelH - F(11),
-        F(10) + "px sans-serif", C.ink3, "left");
+        F(12) + "px sans-serif", C.ink3, "left");
       text("横屏放稳手机，再交给猫咪", edgeR - F(12), panelY + panelH - F(11),
-        F(10) + "px sans-serif", C.ink3, "right");
+        F(12) + "px sans-serif", C.ink3, "right");
     }
 
     /* ---- 左右侧卡点击翻页：单卡模式没有侧卡，不铺热区 ---- */
@@ -2743,8 +2802,25 @@ module.exports = function (G) {
     const r = (G.modal && G.modal.lbRect) || null;
     if (!r) return;
     const S = G.platform.S || 1;   // ODC 覆盖层用真实坐标，需把虚拟布局换算回真实尺寸
+    /* 把自己的最好成绩带进开放数据域：关系链 getUserCloudStorage 在真机/开发者工具
+       常返回空或延迟，仅靠它会导致「自己那行」消失。主域本地存档是可靠来源，
+       作为兜底传过去，ODC 与关系链结果取较大值。名字/头像仍由 ODC 自己读。 */
+    let self = null;
+    try {
+      const b = G.readRankBest && G.readRankBest();
+      if (b && b.score > 0) self = { score: b.score, ts: b.ts, mode: b.mode, diff: b.diff };
+    } catch (e) {}
+    /* 自己那行显示真昵称头像，不用"我"占位。主域原生按钮授权过的资料优先，
+       ODC 里的关系链 / getUserInfo 只作为没授权过时的兜底。 */
+    try {
+      const p = G.myProfile;
+      if (p && p.name) {
+        if (!self) self = {};
+        self.name = p.name; self.avatar = p.avatar;
+      }
+    } catch (e) {}
     G.platform.odcPost({ type: "refresh" });   // 每次进排行榜先拉最新好友成绩，避免显示旧缓存
-    G.platform.odcPost({ type: "show", x: r.x * S, y: r.y * S, w: r.w * S, h: r.h * S });
+    G.platform.odcPost({ type: "show", x: r.x * S, y: r.y * S, w: r.w * S, h: r.h * S, self: self });
   };
   ui.hideLB = () => { G.platform.odcPost({ type: "hide" }); };
 
@@ -2761,15 +2837,22 @@ module.exports = function (G) {
     chipIcon("trophy", px + 35, py + 28, 30, DK.chipAmber, C.amberDeep);
     text("好友排行", px + 56, py + 27, "19px sans-serif", C.ink, "left");
     text(
-      authed ? "同玩好友的单局最佳捕获" : "需要「微信朋友信息」权限",
-      px + 56, py + 49, "11px sans-serif", authed ? C.ink3 : C.amberDeep, "left"
+      authed ? "近 30 天最高猎手分 · 按玩法难度校准"
+        : (auth === "denied" ? "需要「微信朋友信息」权限" : "点下方按钮一次开启"),
+      px + 56, py + 49, "11px sans-serif",
+      authed || auth !== "denied" ? C.ink3 : C.amberDeep, "left"
     );
     const hit = modalX(M);
 
     // 列表区（开放数据域按这块矩形绘制）+ 下方说明与按钮
-    const btnH = 40, hintY = py + ph - 14 - btnH - 20;
+    // 需要微信昵称授权时多留一行给原生按钮（微信要求用 createUserInfoButton，画出来的假按钮点不动）
+    const nickNeeded = authed && (G.nickAuthState === "needButton" || G.nickAuthState === "unknown");
+    const needNick = nickNeeded && !!G.nickStepReady;   // 点过合并入口才放出原生按钮
+    const nickRowH = nickNeeded ? 34 : 0, nickGap = nickNeeded ? 8 : 0;
+    const btnH = 40, hintY = py + ph - 14 - btnH - nickRowH - nickGap - 20;
     const rect = { x: px + 14, y: py + 64, w: pw - 28, h: Math.max(90, hintY - 20 - (py + 64)) };
     G.modal.lbRect = rect;
+    const nickBy = py + ph - 14 - btnH - nickGap - nickRowH;
 
     const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
     if (!authed) {
@@ -2787,7 +2870,7 @@ module.exports = function (G) {
       /* ---- 拒绝过授权：这里必须给出可执行动作，而不是让用户看空榜 ---- */
       text("还看不到好友成绩", cx, cy - 34, "16px sans-serif", C.ink);
       text("微信需要你允许「使用你的微信朋友信息」，", cx, cy - 6, "12px sans-serif", C.ink3);
-      text("才能读取好友的单局成绩（不含通讯录）。", cx, cy + 14, "12px sans-serif", C.ink3);
+      text("才能读取好友的猎手分（不含通讯录）。", cx, cy + 14, "12px sans-serif", C.ink3);
       // 小锁：锁梁 + 锁体
       const ly = cy + 62;
       ctx.strokeStyle = "rgba(232,137,12,.6)"; ctx.lineWidth = 2.4; ctx.lineCap = "round";
@@ -2795,10 +2878,14 @@ module.exports = function (G) {
       ctx.lineCap = "butt";
       ctx.fillStyle = "rgba(232,137,12,.6)";
       G.rr(ctx, cx - 13, ly - 1, 26, 18, 5);
-    } else if (!authed) {
+    } else if (auth === "asking") {
       // 正在弹授权框 / 还没回来：别写"加载中"，否则用户以为数据在等
       text("正在请求好友权限…", cx, cy - 6, "14px sans-serif", C.ink3);
       text("（只读同玩好友的成绩，不含通讯录）", cx, cy + 18, "11px sans-serif", C.ink3);
+    } else if (!authed) {
+      // 还没授权过：明确告诉玩家要做一次开启，而不是显示假的"正在请求"
+      text("点下方按钮开启好友榜", cx, cy - 6, "14px sans-serif", C.ink2);
+      text("一次开启：好友榜 · 超越提醒 · 微信昵称", cx, cy + 18, "11px sans-serif", C.ink3);
     } else {
       // 占位底：覆盖层还没画上来时（真机首帧 / 浏览器调试）不至于是一片空白
       text("正在加载好友排行…", cx, cy, "12px sans-serif", C.ink3);
@@ -2806,14 +2893,43 @@ module.exports = function (G) {
 
     // 说明文案随状态变
     text(
-      auth === "denied" ? "开启后好友成绩会自动出现在这里" : "玩过本游戏的好友自动进榜，无需授权通讯录",
+      auth === "denied" ? "开启后好友成绩会自动出现在这里" : "猎手分 = 每分钟命中 × 玩法/难度系数，取近 30 天最高",
       px + pw / 2, hintY, "11px sans-serif", C.ink3
     );
 
-    // 主按钮：未授权=去开启；已授权=邀猫友
+    // 微信昵称授权行：canvas 只画提示，真正的按钮由微信原生层盖在这里（假按钮点不出授权框）
+    if (nickNeeded) {
+      ctx.fillStyle = needNick ? "rgba(12,125,114,.16)" : "rgba(12,125,114,.06)";
+      G.rr(ctx, px + 14, nickBy, pw - 28, nickRowH, nickRowH / 2); ctx.fill();
+      text(
+        needNick ? "点这里获取微信昵称（好友可见）" : "先点下方按钮，再在这里获取微信昵称",
+        px + pw / 2, nickBy + nickRowH / 2, "10px sans-serif", needNick ? C.ink2 : C.ink3
+      );
+    }
+
+    // 底部只有一个入口：微信不允许把三种授权合成一个弹窗，但可以让玩家只认一个按钮。
+    // 点一次在同一次手势里触发好友授权 + 提醒订阅，再引导点上面的原生昵称按钮。
     const bx = px + 14, bw = pw - 28, by = py + ph - 14 - btnH;
+    const ns = G.rankNoticeState;
+    const noticeNeed = ns !== "ok";
+    const noticeBlocked = ns === "denied" || ns === "ban" || ns === "off";
+    const allReady = authed && !nickNeeded && !noticeNeed;
+    let mainLabel;
+    if (!authed) mainLabel = auth === "denied" ? "去设置开启好友榜" : "开启好友榜";
+    else if (nickNeeded && noticeNeed) mainLabel = "开启完整好友榜";
+    else if (nickNeeded) mainLabel = "下一步：获取微信昵称";
+    else if (noticeBlocked) mainLabel = "去设置开启提醒";
+    else if (noticeNeed) mainLabel = "开启超越提醒";
+    else mainLabel = "邀猫友比一比";
     orangePill(bx, by, bw, btnH, { dy: 4, blur: 14, ring: false });
-    text(auth === "denied" ? "去设置开启" : "邀猫友比一比", bx + bw / 2, by + btnH / 2, "16px sans-serif", "#fff");
+    text(mainLabel, bx + bw / 2, by + btnH / 2, "16px sans-serif", "#fff");
+
+    // 同步原生授权按钮位置（展开后才创建，关闭/切屏时销毁）
+    if (M.open && !M.closing && G.syncNickButton) {
+      G.syncNickButton({ x: px + 14, y: nickBy, w: pw - 28, h: nickRowH }, needNick);
+    } else if (G.syncNickButton) {
+      G.syncNickButton(null, false);
+    }
 
     // 覆盖层时序：只有已授权才拉起子域；完全展开后 show（避免列表在缩放中"贴死"），开始关闭立刻 hide
     if (!authed && !G.modal.lbHidden) { G.modal.lbHidden = true; ui.hideLB(); }
@@ -2822,8 +2938,8 @@ module.exports = function (G) {
 
     modalEnd(M, hit, () => { ui.hideLB(); });
     if (M.open) {
-      if (auth === "denied") btn(bx, by, bw, btnH, () => G.grantFriendAuth());
-      else btn(bx, by, bw, btnH, () => G.shareInvite("lb"));
+      if (allReady) btn(bx, by, bw, btnH, () => G.shareInvite("lb"));
+      else if (G.enableLbFeatures) btn(bx, by, bw, btnH, G.enableLbFeatures);
     }
   };
 
@@ -4315,6 +4431,28 @@ module.exports = function (G) {
        图标沿用二级页胶囊返回键(backPill)的 ‹ 箭头画法，保证同一套视觉语言。
        内部分组（箭头 + 间距 + 文字）按实测文字宽整体居中——齿轮换成细线箭头后视觉重量变轻，
        左对齐会显得内容贴边、右侧空出一大块。 */
+    /* 「意见反馈」小入口：按钮行下方的居中小胶囊（横竖屏共用，位置略有差异）。
+       裸文字在亮色/深色场景上都可能看不清，改成与左上角「返回」胶囊同一套
+       视觉语言：半透明白底 + 描边 + 深青文字，任何背景都可读。 */
+    /* 「意见反馈」小入口：按钮行下方的居中文字链（横竖屏共用，位置略有差异）。
+       不同页面背景深浅不同，文字颜色按场景自适应：暗室(laser)/暗夜萤光(pool)/
+       深格纹(plaid)/粮仓(swarm) 等深色页用白字，浅色页用墨灰字 + 白描边兜底。
+       热区比文字大一圈，点按弹原生输入框（feedback.js）。 */
+    const feedbackLink = (fy) => {
+      const S = G.scene || {};
+      const darkPage = S.dark || S.type === "pool" ||
+        (S.type === "mouse" && (S.mouseBg === "plaid" || S.mouseBg === "swarm"));
+      // 浅色页用近黑 C.ink（ink3 太浅，海底等中色调背景上看不清），深色页用白字
+      const col = darkPage ? "rgba(255,255,255,.95)" : C.ink;
+      ctx.save();
+      ctx.font = "12px sans-serif";
+      const lab = "意见反馈";
+      const fw = ctx.measureText(lab).width;
+      if (!darkPage) { ctx.shadowColor = "rgba(255,255,255,.95)"; ctx.shadowBlur = 6; }
+      text(lab, W / 2, fy, "12px sans-serif", col);
+      ctx.restore();
+      btn(W / 2 - fw / 2 - 14, fy - 10, fw + 28, 22, () => G.openFeedback());
+    };
     {
       const sw = 96, sh = 34, sx = safe.left + 6, sy = safe.top + 10;
       ctx.fillStyle = "rgba(255,255,255,.94)";
@@ -4414,6 +4552,8 @@ module.exports = function (G) {
       G.rr(ctx, x4, by, bw, 46, 14); ctx.fill(); ctx.stroke();
       text("返回首页", x4 + bw / 2, by + 23, "17px sans-serif", C.ink);
       btn(x4, by, bw, 46, () => { G.switchScreen("home"); G.clearPreys(); });
+      // 横屏：文字链放在按钮行下方居中（纯文字不占高度，不会被底边裁掉）
+      feedbackLink(H - safe.bottom - 7);
     } else {
       const modeLabel = modeName ? "本局结束 · " + modeName : "本局结束";
       const pTitleY = safe.top + innerH * 0.09;
@@ -4481,6 +4621,8 @@ module.exports = function (G) {
       G.rr(ctx, rx, by4, bw2, bh2, 14); ctx.fill(); ctx.stroke();
       text("返回首页", rx + bw2 / 2, by4 + bh2 / 2, "17px sans-serif", C.ink);
       btn(rx, by4, bw2, bh2, () => { G.switchScreen("home"); G.clearPreys(); });
+      // 竖屏：2×2 按钮下缘 ≈ H-safe.bottom-26，文字链放其下方居中
+      feedbackLink(H - safe.bottom - 11);
     }
   };
 
@@ -4584,31 +4726,48 @@ module.exports = function (G) {
     });
   };
 
-  /* 原生模板广告位（由 ad.js 读取）：只落在结算页竖屏的"标题 ↔ 数据卡"窄带里，
-     整条位于四按钮（2×2 网格，by1/by4）与数据卡上方，不压任何按钮与数据。
-     带子太窄（卡片被推得靠上、留白不足）时返回 null，静默跳过。 */
+  /* 原生模板广告位（由 ad.js 读取）：横屏落在结算页「右上角顶部」——
+     上缘贴安全区顶部（留 8px 呼吸），右缘止于微信胶囊左侧（与 bgpickAdRect 同一条基线，
+     与胶囊水平不相交，fit 不会因撞胶囊把它挪位）；左侧远离居中的标题/模式标签块。
+     竖屏仍用「标题下方窄带」（游戏锁定横屏，竖屏只是兜底分支）。 */
   G.resultAdRect = () => {
     if (!G.ad || !G.ad.fit) return null;
-    const { W, H, land, safe } = layout();
+    const { W, H, land, safe, menu } = layout();
     const innerH = H - safe.top - safe.bottom;
     const h = Number(G.resultAdMeasuredH) || 96;   // 实测高度回传前的估算
     if (land) {
-      /* 横屏：左上角留白——返回键下方、居中标题左侧、数据卡上方那块空地（用户标注的落点）。
-         标题与模式标签都居中（centerX），不占左缘；数据卡整行在 cardY 以下，广告下缘留 8px。 */
-      const navBottom = safe.top + 10 + 34 + 8;            // 返回胶囊下沿 + 呼吸
       const titleTop = safe.top + Math.max(60, Math.min(78, innerH * 0.10));
       const cardY = titleTop + 88 + Math.max(16, (H - safe.bottom - 64 - 18 - (titleTop + 88) - 78) / 2);
-      const left = Math.ceil(safe.left + 12);
-      const top = Math.ceil(navBottom);
-      const width = Math.min(200, Math.round(W * 0.25));
+      const top = Math.round(safe.top + 8);
+      const rightLimit = Math.floor((menu ? menu.left : W - safe.right) - 8);  // 右缘贴胶囊左侧
+      /* 避开居中的「模式标签 + 大标题 + 描述」文字块：量出三行文字的实际宽度拼成
+         居中 avoid 盒；广告左缘必须让出该盒（+8px 呼吸），宽度按剩余空间收窄，
+         窄屏放不下（<120）就静默不出，不压文字。 */
+      const edgeL = safe.left + 24, edgeR = W - safe.right - 24;
+      const centerX = (edgeL + edgeR) / 2;
+      const seaName = G.config.targetType === "fish" && G.session.sea ? " · " + G.session.sea.name : "";
+      const md = MODES.find(m => m.key === G.config.targetType);
+      const modeLabel = (md && md.name ? "本局结束 · " + md.name + seaName : "本局结束");
+      const R = G.result || {};
+      ctx.font = "16px sans-serif";
+      let cw = ctx.measureText(modeLabel).width;
+      ctx.font = "30px sans-serif";
+      cw = Math.max(cw, ctx.measureText(R.title || "").width);
+      ctx.font = "14px sans-serif";
+      cw = Math.max(cw, ctx.measureText(R.desc || "").width);
+      const boxW = cw + 40;
+      const minLeft = Math.ceil(centerX + boxW / 2 + 8);
+      const width = Math.min(180, rightLimit - minLeft);
+      if (width < 120) return null;
+      const left = rightLimit - width;
       const maxH = cardY - top - 8;
-      if (width < 120 || maxH < 60) return null;
+      if (maxH < 60) return null;
       const height = Math.min(h, maxH);
       return G.ad.fit([{ left: left, top: top, width: width, height: height }], {
         pad: 8,
         avoid: [
-          { left: 0, top: 0, width: W, height: navBottom - 4 },    // 返回键 + 顶部
-          { left: 0, top: cardY, width: W, height: H - cardY }     // 数据卡 + 按钮整块
+          { left: Math.floor(centerX - boxW / 2), top: Math.floor(titleTop - 16), width: Math.ceil(boxW), height: 96 },
+          { left: 0, top: Math.floor(cardY), width: W, height: H - cardY }   // 数据卡 + 按钮整块
         ]
       });
     }

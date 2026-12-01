@@ -11,9 +11,9 @@ const path = require("path");
 const pc = require("/tmp/ffshot/node_modules/playwright-core");
 const ROOT = "/Users/lipeng/www/myproject/cat-game/minigame";
 const OUT = path.join(ROOT, "screenshots");
-const MODS = ["./js/platform.js", "./js/config.js", "./js/audio.js", "./js/draw.js",
+const MODS = ["./js/platform.js", "./js/config.js", "./js/rank.js", "./js/audio.js", "./js/draw.js",
   "./js/scenery.js", "./js/prey.js", "./js/ui.js", "./js/sharecard.js",
-  "./js/ad.js", "./js/feeder.js", "./game.js"];
+  "./js/ad.js", "./js/feedback.js", "./js/feeder.js", "./game.js"];
 
 /* 注入页面的测量函数：渲染一个假鼠并量其 alpha 包围盒（sc=1，设计单位=画布像素）。
    side: G.draw.mouse，锚点(60,39)置于画布 (ax,ay)。

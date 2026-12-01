@@ -11,8 +11,8 @@ const path = require("path");
 const { chromium } = require("playwright-core");
 
 const ROOT = path.resolve(__dirname, "..");
-const MODS = ["./js/platform.js", "./js/config.js", "./js/audio.js", "./js/draw.js",
-  "./js/scenery.js", "./js/prey.js", "./js/ui.js", "./js/sharecard.js", "./js/ad.js", "./js/feeder.js", "./game.js"];
+const MODS = ["./js/platform.js", "./js/config.js", "./js/rank.js", "./js/audio.js", "./js/draw.js",
+  "./js/scenery.js", "./js/prey.js", "./js/ui.js", "./js/sharecard.js", "./js/ad.js", "./js/feedback.js", "./js/feeder.js", "./game.js"];
 const modules = {};
 for (const n of MODS) modules[n] = fs.readFileSync(path.join(ROOT, n), "utf8");
 const WX_MOCK = `
@@ -54,9 +54,10 @@ const check = (name, ok, extra) => {
     G.config.targetType = "pool";
     G.config.ffMode = "ff-walk";
     G.config.difficulty = "normal";                   // 速度按「适中」测：舒缓/激烈会整体乘 0.65 / 1.5
-    G.openModePick("pool");
-    G.bgPick.idx = 2;
-    G.confirmBgPick();
+    // 暗夜荧光组现在只剩「三兽轮巡」一张卡；兔子单物种模式只保留为内部键，直接设 ffMode 进局
+    G.config.ffMode = "ff-rabbit";
+    G.config.targetType = "pool";
+    G.startGame();
     G.session.counting = false;
     G.session.running = true;
     G.switchScreen("playing");
@@ -112,7 +113,7 @@ const check = (name, ok, extra) => {
   check("跑动时循环音在播（实拍咔哒声）", loopWhileMoving > 10, "loopWhileMoving=" + loopWhileMoving);
   check("停下时循环音停", loopWhilePaused === 0, "loopWhilePaused=" + loopWhilePaused);
   check("跑动时身后撒星星", maxStars >= 1, "maxStars=" + maxStars);
-  // 兔子模式不叠那段共用的 firefly-move.mp3 移动音，只用视频里的跑动声
+  // 兔子模式不叠那段共用的小虫移动音 firefly-move.wav，只用视频里的跑动声
   const sharedLoop = await page.evaluate(() => {
     const G = window.G, req = [];
     const orig = G.platform.loopSfx;
@@ -122,7 +123,7 @@ const check = (name, ok, extra) => {
     G.platform.loopSfx = orig;
     return req;
   });
-  check("兔子模式不叠共用移动音", sharedLoop.indexOf("assets/audio/firefly-move.mp3") < 0, "req=" + sharedLoop.join(","));
+  check("兔子模式不叠共用移动音", sharedLoop.indexOf("assets/sfx/firefly-move.wav") < 0, "req=" + sharedLoop.join(","));
 
   // ③ 命中：大星星爆 + 暖光闪 + 计分 + 实录音
   const hit = await page.evaluate(() => {
@@ -135,7 +136,7 @@ const check = (name, ok, extra) => {
     G.onHit(p.x, p.y, p);
     G.platform.sfx = origSfx;
     const stars = G.fx.droplets.filter(d => d.star).length;
-    const big = G.fx.droplets.filter(d => d.star && d.r >= 20).length;
+    const big = G.fx.droplets.filter(d => d.star && d.r >= 12).length;   // 星星随体型缩 0.6×，大星门槛同缩
     const warm = G.fx.shockwaves.filter(s => s.glow).length;
     return { hits: G.session.hits - before, stars, big, warm, played };
   });

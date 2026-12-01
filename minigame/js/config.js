@@ -9,9 +9,9 @@ module.exports = function (G) {
   G.GAME_NAME = "逗猫触屏玩具";
 
   const DEFAULTS = {
-    /* 冷启动默认（PRD 6.2 / 8.1 V1.2）：单只 + 悠闲 + 1 分钟，三项都取最低门槛，
-       让猫在首局前 30 秒就能抓到第一次；主人第一分钟就能看到完整结果 */
-    targetType: "fish", preyCount: 1, difficulty: "easy", duration: 60, infinite: false,
+    /* 冷启动默认（12-01 调整）：单只 + 适中 + 1 分钟；难度改为适中（原来悠闲门槛最低，
+       实际玩下来适中节奏更好，全部默认统一到 normal） */
+    targetType: "fish", preyCount: 1, difficulty: "normal", duration: 60, infinite: false,
     keepScreen: true,        // 屏幕常亮（给猫玩时不自动锁屏）
     antiMistouch: true,      // 进入游戏首次弹「系统防误触」引导
     sound: true,             // 音效默认开
@@ -23,7 +23,8 @@ module.exports = function (G) {
     tadStyle: "ink",         // 蝌蚪造型：ink 墨影（圆头大眼） / line 线条
     tadCount: 1,             // 蝌蚪数量：单条=1 固定单条 / 多条=3 按阶段 1→2→3 动态增减（二级卡页两档）
     frogMode: "frog",        // 青蛙卡内的玩法切换：frog=青蛙跳跳 / tadpole=蝌蚪快跑
-    ffMode: "ff-walk",       // 暗夜荧光卡内节奏：ff-walk=荧光漫步 / ff-dash=急爬追光 / ff-ladybug=荧光瓢虫 / ff-rabbit=荧光兔子
+    ffMode: "ff-mix",        // 暗夜荧光：只保留一张「三兽轮巡」卡（小虫→瓢虫→兔子 依次登场，一轮后同台）；
+                             // ff-walk / ff-ladybug / ff-rabbit 是旧版单独卡的内部键，存档读入时一律迁到 ff-mix
     ffCount: 1,              // 暗夜荧光数量：二级页面可增减（1–7 只，默认 1）
     bflyMode: "bf-garden",   // 蝴蝶卡内花色：bf-garden=花园彩蝶 / bf-white=素白蝴蝶
     laserMode: "lz-classic", // 激光卡内节奏：lz-classic=经典红点 / lz-swift=疾速红点
@@ -195,12 +196,10 @@ module.exports = function (G) {
       targetByKey: { frog: "frog", tadpole: "tadpole" }
     },
     pool: {
-      title: "暗夜荧光玩法", sub: "夜里的地面，小虫慢慢爬、兔子飞快跳", step: "01 看玩法  /  02 开始",
+      title: "暗夜荧光", sub: "夜里的地面，小虫、瓢虫、兔子依次登场", step: "01 看玩法  /  02 开始",
       configKey: "ffMode", countKey: "ffCount",
       cards: [
-        { key: "ff-walk", name: "暗夜荧光", desc: "石板地 · 荧光小虫" },
-        { key: "ff-ladybug", name: "荧光瓢虫", desc: "枯叶地 · 红壳夜行" },
-        { key: "ff-rabbit", name: "荧光兔子", desc: "木地板 · 星尾飞跳" }
+        { key: "ff-mix", name: "暗夜荧光", desc: "石板地 · 虫·瓢虫·兔子 轮巡" }
       ]
     },
     butterfly: {
@@ -241,6 +240,7 @@ module.exports = function (G) {
   G.countModeFor = (type, bgKey) => {
     if (type === "tadpole") return "tad";
     if (type === "mouse" && bgKey === "swarm") return "auto";
+    if (type === "pool" && bgKey === "ff-mix") return "auto";   // 三兽轮巡：先 1 只依次登场，一轮后固定 3 只同台
     if (type === "frog" || type === "pool") return "exact";
     return "binary";   // 室内房间捕鼠 / 钓鱼（含鱼群巡游）/ 蝴蝶花园 / 激光暗室
   };
@@ -255,6 +255,8 @@ module.exports = function (G) {
        这里用 pcV1 标记做一次性迁移，把它们也拉回新默认；之后用户在设置里改「多只」会一直保留。 */
     if (!saved.pcV1) { c.preyCount = 1; c.pcV1 = 1; }
     c.ffCount = clamp(Math.round(Number(c.ffCount) || 1), 1, 7);   // 暗夜荧光数量：1–7 只（默认 1）
+    /* 暗夜荧光只保留三兽轮巡一张卡：存档里的旧键（ff-walk/ff-dash/ff-ladybug/ff-rabbit）一律迁到 ff-mix */
+    if (c.ffMode !== "ff-mix") c.ffMode = "ff-mix";
     /* 默认难度/时长改为「悠闲 + 1 分钟」（PRD V1.2）：存档里往往已有旧默认的显式值，
        用 cfgV2 标记做一次性迁移——只有仍是旧默认（标准 / 3 分钟）的才拉回新默认，
        用户自己改过的（hard / 5 分钟等）保留，迁移后不再动。 */
@@ -262,6 +264,12 @@ module.exports = function (G) {
       if (saved.difficulty == null || saved.difficulty === "normal") c.difficulty = DEFAULTS.difficulty;
       if (saved.duration == null || Number(saved.duration) === 180) c.duration = DEFAULTS.duration;
       c.cfgV2 = 1;
+    }
+    /* 默认难度改为「适中」（12-01）：一次性迁移——旧默认悠闲（easy）拉回适中；
+       用户自己选过标准/激烈的保留不动，迁移后不再改。 */
+    if (!saved.cfgV3) {
+      if (saved.difficulty == null || saved.difficulty === "easy") c.difficulty = DEFAULTS.difficulty;
+      c.cfgV3 = 1;
     }
     /* 脏数据收敛：难度只认三档（此处 G.DIFF 还没建表，用字面量白名单） */
     if (["easy", "normal", "hard"].indexOf(c.difficulty) < 0) c.difficulty = DEFAULTS.difficulty;
@@ -467,7 +475,9 @@ module.exports = function (G) {
   };
   const LADYBUG_STAGE_NAME = { 1: "阶段① 枯叶初醒", 2: "阶段② 红壳夜行", 3: "阶段③ 瓢虫狂奔" };
   const RABBIT_STAGE_NAME = { 1: "阶段① 木地板初醒", 2: "阶段② 星尾飞跳", 3: "阶段③ 兔子狂奔" };
+  const MIX_STAGE_NAME = { 1: "阶段① 依次登场", 2: "阶段② 三兽同台", 3: "阶段③ 荧光狂奔" };
   G.stageName = (n) => {
+    if (G.config.targetType === "pool" && G.config.ffMode === "ff-mix") return MIX_STAGE_NAME[n] || STAGE_NAME.pool[n];
     if (G.config.targetType === "pool" && G.config.ffMode === "ff-ladybug") return LADYBUG_STAGE_NAME[n] || STAGE_NAME.pool[n];
     if (G.config.targetType === "pool" && G.config.ffMode === "ff-rabbit") return RABBIT_STAGE_NAME[n] || STAGE_NAME.pool[n];
     return (STAGE_NAME[G.config.targetType] || STAGE_NAME.fish)[n];
@@ -487,10 +497,11 @@ module.exports = function (G) {
      - 呼吸脉动 1.9–2.3Hz；每 2.2–3.6s 耳朵/翅膀/鞘壳放大"亮一下"，给猫一个动态提示
      - 自发换位很罕见（视频 24 秒只有 2 次），所以间隔给到 7–10s */
   /* pause = 走停节拍的停顿基准（秒）：实际停顿 = pause × 敏锐度 poolK，夹在 0.22–0.90s（PRD 4.6 V1.3） */
+  /* 2026-11-30 用户反馈小虫偏慢：三阶段 slow/fast 整体 +20%（58/150 → 70/180 …） */
   G.FIREFLY = {
-    1: { slow: 58,  fast: 150, gait: [0.55, 1.20], fastP: 0.35, pulse: 1.9, flare: [2.6, 3.8], tele: [9, 13], pause: 0.75 },
-    2: { slow: 70,  fast: 190, gait: [0.45, 1.00], fastP: 0.45, pulse: 2.1, flare: [2.0, 3.0], tele: [7, 10], pause: 0.60 },
-    3: { slow: 84,  fast: 230, gait: [0.36, 0.85], fastP: 0.55, pulse: 2.3, flare: [1.5, 2.4], tele: [5, 8], pause: 0.50 }
+    1: { slow: 70,  fast: 180, gait: [0.55, 1.20], fastP: 0.35, pulse: 1.9, flare: [2.6, 3.8], tele: [9, 13], pause: 0.75 },
+    2: { slow: 84,  fast: 228, gait: [0.45, 1.00], fastP: 0.45, pulse: 2.1, flare: [2.0, 3.0], tele: [7, 10], pause: 0.60 },
+    3: { slow: 100, fast: 276, gait: [0.36, 0.85], fastP: 0.55, pulse: 2.3, flare: [1.5, 2.4], tele: [5, 8], pause: 0.50 }
   };
   /* 走停节拍的敏锐度口径（PRD 4.6）：本只存活越短说明猫反应越快 → 下次停顿越短 */
   G.POOL_K = { init: 1, min: 0.4, max: 1.5, quickAlive: 2.5, slowAlive: 6, quick: 0.82, slow: 1.10, streakN: 3, streak: 0.94 };
@@ -546,7 +557,9 @@ module.exports = function (G) {
   G.FF_TOYS = [
     { key: "dog",     name: "荧光小狗", w: 1, spd: 0.94, fastP: -0.06, gait: 1.15, flare: 1.25, size: 1.06 },
     { key: "mouse",   name: "荧光老鼠", w: 1, spd: 1.12, fastP: 0.10,  gait: 0.92, flare: 0.95, size: 0.98 },
-    { key: "ladybug", name: "荧光瓢虫", w: 1, spd: 0.90, fastP: 0.02,  gait: 0.90, flare: 0.60, size: 1.30 }
+    /* size = 视觉体型（命中盒也按它算）；hitSize = 命中盒单独的体型（不填则同 size）。
+       瓢虫/兔子视觉缩小 40%，但命中盒只略收，手机上猫爪/手指仍好拍（见 prey.js applyToy）。 */
+    { key: "ladybug", name: "荧光瓢虫", w: 1, spd: 0.90, fastP: 0.02,  gait: 0.90, flare: 0.60, size: 0.78, hitSize: 1.15 }
   ];
   /* 荧光瓢虫（参考视频 瓢虫1.mp4 逐帧测量）：红壳黄足，在枯叶覆盖物上慢慢爬。
      · 速度约为屏幕高的 10%/s，走走停停：走 1.4–3.2s、停 0.7–1.4s；
@@ -554,10 +567,11 @@ module.exports = function (G) {
      · 腹下暖橙光晕一直亮着，身后拖一条很淡的暖光；被点中炸成一簇彩色五角星。
      数值沿用 updateFirefly 的字段：slow/fast px/s、gait 走段时长、pause 停顿基准、
      tele 自发换位间隔、turnMax/turnJit 控制转向幅度（瓢虫比小虫更"一根筋"）。 */
+  /* 2026-11-30 用户反馈瓢虫偏慢：slow/fast 整体 +20%（58/100 → 70/120 …），走停节拍不变 */
   G.FF_LADYBUG = {
-    1: { slow: 58, fast: 100, gait: [1.80, 3.40], fastP: 0.10, pulse: 1.5, flare: [2.8, 4.0], tele: [14, 20], pause: 1.00, pauseMax: 1.25, turnMax: 0.20, turnJit: 0.12 },
-    2: { slow: 70, fast: 120, gait: [1.60, 3.10], fastP: 0.14, pulse: 1.7, flare: [2.4, 3.4], tele: [12, 17], pause: 0.90, pauseMax: 1.15, turnMax: 0.24, turnJit: 0.16 },
-    3: { slow: 84, fast: 145, gait: [1.40, 2.80], fastP: 0.18, pulse: 1.9, flare: [2.0, 3.0], tele: [10, 14], pause: 0.80, pauseMax: 1.05, turnMax: 0.30, turnJit: 0.22 }
+    1: { slow: 70, fast: 120, gait: [1.80, 3.40], fastP: 0.10, pulse: 1.5, flare: [2.8, 4.0], tele: [14, 20], pause: 1.00, pauseMax: 1.25, turnMax: 0.20, turnJit: 0.12 },
+    2: { slow: 84, fast: 145, gait: [1.60, 3.10], fastP: 0.14, pulse: 1.7, flare: [2.4, 3.4], tele: [12, 17], pause: 0.90, pauseMax: 1.15, turnMax: 0.24, turnJit: 0.16 },
+    3: { slow: 100, fast: 175, gait: [1.40, 2.80], fastP: 0.18, pulse: 1.9, flare: [2.0, 3.0], tele: [10, 14], pause: 0.80, pauseMax: 1.05, turnMax: 0.30, turnJit: 0.22 }
   };
   /* 荧光兔子（参考视频 兔子1.mp4 逐帧测量）：黄身橙腹的玩具兔在深色木地板上飞跳。
      · 单段冲刺约 340px/s（592×1280），是瓢虫的 2.8 倍；每段 1.2–1.5s 跑约 76% 屏宽，
@@ -599,11 +613,14 @@ module.exports = function (G) {
     { key: "monarch", name: "虎斑蝶", size: 1.08, speed: 0.95, w: 1,
       fore: "#f2a052", fore2: "#ffb96a", hind: "#e0882e", hind2: "#ffa244", body: "#4a3520", edge: "#8a5220" }
   ];
-  /* 老鼠三阶段行为表（台球桌布局：任意洞进出，路线横穿台面供拦截；速度快慢分档） */
+  /* 老鼠三阶段行为表（台球桌布局：任意洞进出，路线横穿台面供拦截；速度快慢分档）
+     阶段③快速轮换整体降速：peek 由 0.85 拉长到 1.4（同出入洞动画的 ÷0.6 降速幅度），
+     洞内等待见 updateMouse 的 holeWait（0.18–0.34 → 0.30–0.56）。
+     2026-12-01 三次反馈：冲刺入洞速度再降 ~30%（230/300/420 → 160/210/290）。 */
   G.MOUSE_STAGE = {
-    1: { peek: 2.2,  dartSpeed: 230, fakeP: 0,    adjacent: false, dartP: 0.6 },
-    2: { peek: 1.4,  dartSpeed: 300, fakeP: 0.35, adjacent: false, dartP: 0.85 },
-    3: { peek: 0.85, dartSpeed: 420, fakeP: 0.55, adjacent: false, dartP: 1 }
+    1: { peek: 2.2,  dartSpeed: 160, fakeP: 0,    adjacent: false, dartP: 0.6 },
+    2: { peek: 1.4,  dartSpeed: 210, fakeP: 0.35, adjacent: false, dartP: 0.85 },
+    3: { peek: 1.4,  dartSpeed: 290, fakeP: 0.55, adjacent: false, dartP: 1 }
   };
   /* 青蛙跳三阶段：一次循环 = 蓄力 → 腾空 → 落水 → 静坐，循环结束换一片荷叶。
      crouch/leap/land/settle = 各状态基准时长（秒，按速度倍率缩放）
@@ -878,6 +895,17 @@ module.exports = function (G) {
       w: Math.max(W - 40 - safe.left - safe.right, 60),
       h: Math.max(H - top - bottomPad, 60)
     };
+  };
+  /* 蝌蚪专用活动区：上下沿贴「实际屏幕」的安全区，而不是通用 G.bounds 的 ≥96px 顶边距。
+     横屏 safe.top≈4 → 上沿约 10，竖屏 safe.top≈47 → 上沿约 53；底沿同理贴 safe.bottom。
+     左右沿用通用边界；HUD 在蝌蚪之后绘制，所以它们可以从药丸下方游过。 */
+  G.tadBounds = () => {
+    const H = G.platform.H || 0;
+    const safe = G.platform.safe || { top: 0, bottom: 0 };
+    const b = G.bounds();
+    const top = Math.max(2, Math.min((safe.top || 0) + 6, H * 0.25));
+    const bottom = Math.max(top + 60, Math.min(H - (safe.bottom || 0) - 6, H - 2));
+    return { x: b.x, y: top, w: b.w, h: bottom - top };
   };
   /* 单一时间轴的阶段推进（固定时长：①20s ②最多 50s） */
   G.stageNow = () => {

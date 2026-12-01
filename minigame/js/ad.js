@@ -11,8 +11,8 @@
              横屏品牌行右侧↔胶囊左侧的顶部横带（浮在面板上沿之上），不碰胶囊与底部按钮。
              冷启动加载屏期间 G.screen 仍是 home，这张横带就是「加载页广告」——
              尺寸纠正（横屏未生效的安卓机）后由 resizeCb 里的 ad.realign 统一拉回贴顶靠右
-     result  结算页（G.screen === "result"）——竖屏标题下方窄带；
-             横屏左上角「返回键下方 ↔ 数据卡上方」留白，居中标题左侧
+     result  结算页（G.screen === "result"）——横屏「右上角顶部」窄卡（上缘贴安全区顶、
+             右缘止于微信胶囊左侧，避开居中标题块）；竖屏仍为标题下方窄带
      bgpick  选场景页（G.screen === "bgpick"）——仅横屏「贴顶靠右」窄卡；
              上缘贴安全区顶部、右缘止于微信胶囊左侧（与首页横屏同一条基线）；竖屏主卡占满宽度、不出
      sound   猫咪状态 / 动物情绪页（G.screen === "sound"）——仅横屏「标题右侧」空白带
@@ -92,7 +92,7 @@ module.exports = function (G) {
      七个页面都只报「想把浮卡放在哪」，再由下面的 fit 统一夹进安全区、避胶囊、判最小宽：
      feeder   → G.feederAdRect()   （feeder.js，机器/按钮外侧空白带）
      home     → G.homeAdRect()     （ui.js，竖屏猫图右上；横屏顶部横带）
-     result   → G.resultAdRect()   （ui.js，竖屏标题下方；横屏左上留白）
+     result   → G.resultAdRect()   （ui.js，横屏右上角顶部窄卡；竖屏标题下方窄带）
      bgpick   → G.bgpickAdRect()   （ui.js，横屏贴顶靠右窄卡；竖屏 → 返回 null 不出）
      sound    → G.soundAdRect()    （ui.js，横屏标题右侧空白带；竖屏网格顶到 tab 行 → 不出）
      summon   → G.summonAdRect()   （ui.js，横屏卡牌左侧留白；竖屏两侧无留白 → 返回 null 不出）

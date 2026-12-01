@@ -193,6 +193,7 @@ module.exports = function (G) {
        兔子 → 通用中频段；老鼠 → 带短吱的鼠音段；瓢虫 → 最脆的翅膜嗡。
        张翅摩擦与出现 ticks 三种共用。 */
   const FF_HIT = "assets/sfx/firefly-hit.wav";
+  /* 荧光小虫（ff-walk）命中与荧光兔子同款：星爆 + 同一段实录"啪 + 轻铃"（见 game.js onHit） */
   const FF_HIT_V = {
     dog: "assets/sfx/firefly-hit-dog.wav",
     mouse: "assets/sfx/firefly-hit-mouse.wav",
@@ -239,7 +240,7 @@ module.exports = function (G) {
   /* Peppy Cat 式轻量移动提示：偶发短音，不铺持续旋律，避免盖住拍击反馈。 */
   G.playFireflyMove = (species) => {
     if (!G.config.sound) return;
-    if (G.quietFireflyMode && G.quietFireflyMode()) return;   // 移动音改由 firefly-move.mp3 循环承担
+    if (G.quietFireflyMode && G.quietFireflyMode()) return;   // 移动音改由 firefly-move.wav 循环承担
     if (species === "rabbit") {
       if (G.playRabbitHopSfx) G.playRabbitHopSfx();
       else {
@@ -382,17 +383,18 @@ module.exports = function (G) {
     G.ladybugLoopActive = false;
   };
   G.updateLadybugLoop = () => {
-    // 瓢虫的移动音用 瓢虫1.mp4 里拆出的实录沙沙声（用户要求），不走共用的 firefly-move.mp3
+    // 瓢虫的移动音用 瓢虫1.mp4 里拆出的实录沙沙声（用户要求），不走共用的小虫移动音 firefly-move.wav
     const S = G.session || {};
-    const active = G.screen === "playing" && S.running && !S.paused && !S.counting &&
+    const active = G.config.sound && G.screen === "playing" && S.running && !S.paused && !S.counting &&
       G.preys && G.preys.some(p => p.type === "pool" && p.species === "ladybug" &&
         p.fade > 0.05 && !(p.vanishT > 0) && !(p.darkT > 0));
     if (active && !ladybugLoop) {
-      ladybugLoop = G.platform.loopSfx ? G.platform.loopSfx(LADYBUG_APPEAR, 0.06) : null;
+      ladybugLoop = G.platform.loopSfx ? G.platform.loopSfx(LADYBUG_APPEAR, LOOP_BASE.lady) : null;
       G.ladybugLoopActive = !!ladybugLoop;
     } else if (!active && ladybugLoop) {
       G.stopLadybugLoop();
     }
+    applyLoopVol(ladybugLoop, LOOP_BASE.lady);
   };
   /* 荧光兔子：只在真的跑动时循环跑动声，停下（pauseT>0 / 速度≈0）就停，
      和视频里"跳一段响一段、停下安静"一致。多只共用一个循环。 */
@@ -412,15 +414,16 @@ module.exports = function (G) {
         p.fade > 0.05 && !(p.vanishT > 0) && !(p.darkT > 0) && !(p.tp) &&
         (p.pauseT || 0) <= 0 && (p.spd || 0) > 40);
     if (active && !rabbitLoop) {
-      rabbitLoop = G.platform.loopSfx ? G.platform.loopSfx(RABBIT1_RUN, 0.10) : null;
+      rabbitLoop = G.platform.loopSfx ? G.platform.loopSfx(RABBIT1_RUN, LOOP_BASE.rabbit) : null;
       G.rabbitLoopActive = !!rabbitLoop;
     } else if (!active && rabbitLoop) {
       G.stopRabbitLoop();
     }
+    applyLoopVol(rabbitLoop, LOOP_BASE.rabbit);
   };
-  /* 暗夜荧光：只保留「移动音」（用户提供的 5s 实录，循环）与命中音。
-     移动音跟随场上还有活着的荧光虫；暂停、结算、切后台即停。 */
-  const FIREFLY_MOVE = "assets/audio/firefly-move.mp3";
+  /* 暗夜荧光小虫的移动音：用户提供的实录（toshsnon-1_wind-remover，降噪后的高频振翅气声），
+     tools/cut_firefly_move_loop.py 剪成 4s 无缝循环并归一化。跟随场上还有活着的小虫；暂停、结算、切后台即停。 */
+  const FIREFLY_MOVE = "assets/sfx/firefly-move.wav";
   let fireflyMoveLoop = null;
   G.stopFireflyMoveLoop = () => {
     if (fireflyMoveLoop) {
@@ -430,20 +433,36 @@ module.exports = function (G) {
   };
   G.updateFireflyMoveLoop = () => {
     const S = G.session || {};
-    // 荧光兔子 / 荧光瓢虫各用自己的实录移动音，不叠这段共用移动音
+    // 荧光兔子 / 荧光瓢虫各用自己的实录移动音；三兽轮巡里只有小虫在场时才响这段嗡声
+    const isBug = p => p && p.type === "pool" && p.species !== "rabbit" && p.species !== "ladybug";
     if (G.config.ffMode === "ff-rabbit" || G.config.ffMode === "ff-ladybug") {
       if (fireflyMoveLoop) G.stopFireflyMoveLoop();
       return;
     }
     const active = G.config.sound && G.quietFireflyMode && G.quietFireflyMode() &&
       G.screen === "playing" && S.running && !S.paused && !S.counting &&
-      (G.preys || []).some(p => p && p.type === "pool" && p.fade > 0.05 &&
+      (G.preys || []).some(p => isBug(p) && p.fade > 0.05 &&
         !(p.vanishT > 0) && !(p.darkT > 0));
     if (active && !fireflyMoveLoop) {
-      fireflyMoveLoop = G.platform.loopSfx ? G.platform.loopSfx(FIREFLY_MOVE, 0.5) : null;
+      fireflyMoveLoop = G.platform.loopSfx ? G.platform.loopSfx(FIREFLY_MOVE, LOOP_BASE.bug) : null;
     } else if (!active && fireflyMoveLoop) {
       G.stopFireflyMoveLoop();
     }
+    applyLoopVol(fireflyMoveLoop, LOOP_BASE.bug);
+  };
+
+  /* ---------- 三兽同台的音量压制 ----------
+     三种动物各有一路移动音；同时响的越多，每路压得越低（1 路 ×1.0 / 2 路 ×0.75 / 3 路 ×0.55），
+     叠在一起不会糊成一团、也不会比单只时更吵。每帧在各自的 update 里刷一次，音量没变就不碰播放器。 */
+  const LOOP_BASE = { bug: 0.42, lady: 0.06, rabbit: 0.10 };
+  const loopDuck = () => {
+    const n = (fireflyMoveLoop ? 1 : 0) + (ladybugLoop ? 1 : 0) + (rabbitLoop ? 1 : 0);
+    return n >= 3 ? 0.55 : n === 2 ? 0.75 : 1;
+  };
+  const applyLoopVol = (loop, base) => {
+    if (!loop || typeof loop.setVolume !== "function") return;
+    const v = base * loopDuck();
+    if (loop._vol == null || Math.abs(loop._vol - v) > 0.004) { loop._vol = v; loop.setVolume(v); }
   };
 
   G.playHit = (combo) => {
@@ -495,48 +514,37 @@ module.exports = function (G) {
     if (G.quietFireflyMode && G.quietFireflyMode()) return;
     tone("sine", 660, 0, 0.09, 0.18); tone("sine", 880, 0, 0.09, 0.18, 0.08); tone("sine", 1100, 0, 0.12, 0.18, 0.16);
   };
-  /* 老鼠命中叫声：真实录音（用户提供的实拍视频 2.05–3.10s，连着 3 声"唧唧"，
-     峰值已归一到 -3 dBFS）。素材不可用时退回原来的合成音。
-     追击命中（double）只是播得更响一点——录音本身已连着 3 声，不用再叠一遍。 */
-  const MOUSE_SQUEAK = "assets/sfx/mouse-squeak.wav";  // 命中：3 声连叫（真实录音）
-  const MOUSE_SCURRY = "assets/sfx/mouse-scurry.wav";  // 移动：1 声短吱（同一录音裁切，tools/gen_mouse_scurry_sfx.py）
+  /* 老鼠音效：命中 = 原来的单声短吱（从移动音挪过来）；跑步 = 用户提供的移动实录。
+     素材不可用时命中退回原来的合成吱声。追击命中（double）只是播得更响一点。 */
+  const MOUSE_SQUEAK = "assets/sfx/mouse-squeak.wav";  // 备用：3 声连叫（改用短吱后不再播）
+  const MOUSE_SCURRY = "assets/sfx/mouse-scurry.wav";  // 命中：1 声短吱（tools/gen_mouse_scurry_sfx.py）
+  const MOUSE_RUN = "assets/audio/mouse-run.mp3";      // 跑动：用户提供的移动音（28.7s 循环）
   G.preloadMouseSfx = () => {
     if (!G.platform.preloadSfx) return;
-    G.platform.preloadSfx(MOUSE_SQUEAK);
     G.platform.preloadSfx(MOUSE_SCURRY);
+    // MOUSE_RUN 故意不走 sfxPool：与 firefly-move/shark 同理，避免微信开发者工具转同名 wav 失败
   };
   G.playSqueak = (double) => {
     if (!G.config.sound) return;
-    if (G.platform.sfx && G.platform.sfx(MOUSE_SQUEAK, double ? 0.62 : 0.5)) return;
+    if (G.platform.sfx && G.platform.sfx(MOUSE_SCURRY, double ? 0.62 : 0.5)) return;
     tone("square", 2900, 2100, 0.05, 0.09);
     tone("square", 3300, 2400, 0.05, 0.08, 0.07);
     if (double) tone("square", 3600, 2600, 0.06, 0.09, 0.14);
   };
-  /* 老鼠出洞期间的循环“吱”声：只要有老鼠在 peek/dart 就一直叫，
-     全部回洞后停止。多只老鼠共用一个声部并按数量略微加快，
-     避免 6~8 个洞口各自起一个循环叠成噪音。
-     ★ 与命中音分开：命中用 3 声连叫的 MOUSE_SQUEAK，移动用单声短吱 MOUSE_SCURRY。
-       两者必须不同文件——sfxPool 按 src 单例，共用会互相 stop 掐断，且听不出区别。
-       短吱只有 0.12s，轮间隔 0.42~0.72s 足够不叠音；出洞的鼠越多间隔越短，
-       听感上就是“叫得更密”。素材不可用回退单声合成音。 */
-  let mouseSqueakOn = false, mouseSqueakTimer = null, mouseSqueakN = 0;
-  function mouseSqueakTick() {
-    if (!mouseSqueakOn) return;
-    if (!G.config.sound) { G.stopMouseSqueak(); return; }
-    if (!(G.platform.sfx && G.platform.sfx(MOUSE_SCURRY, 0.34))) {
-      const f = 2300 + Math.random() * 900;
-      tone("square", f, f * 0.72, 0.045, 0.055);
-      tone("square", f * 1.16, f * 0.82, 0.040, 0.040, 0.060);
-    }
-    const base = mouseSqueakN > 2 ? 420 : mouseSqueakN > 1 ? 480 : 540;
-    mouseSqueakTimer = setTimeout(mouseSqueakTick, base + Math.random() * 180);
-  }
+  /* 老鼠跑动声：只要有老鼠在动（房间 peek/dart、群鼠 scurry）就循环用户提供的实录，
+     全部静止/回洞、暂停、结算、切屏即停。多只共用一个声部，不按洞口各起一个。
+     命中音已改用单声短吱 MOUSE_SCURRY，与这里的实录文件彻底分开。 */
+  const MOUSE_RUN_VOL = 0.7;      // 素材约 -27 LUFS，比上一版低 2dB，略提音量
+  let mouseRunLoop = null, mouseSqueakN = 0;
   G.stopMouseSqueak = () => {
-    mouseSqueakOn = false;
-    if (mouseSqueakTimer) { clearTimeout(mouseSqueakTimer); mouseSqueakTimer = null; }
+    if (mouseRunLoop) {
+      try { mouseRunLoop.stop(); } catch (e) {}
+      mouseRunLoop = null;
+    }
+    mouseSqueakN = 0;
   };
-  // 测试/调试用：当前是否有老鼠循环声在播、当前出洞鼠数
-  G.mouseSqueakActive = () => mouseSqueakOn;
+  // 测试/调试用：当前是否有老鼠跑动循环声在播、当前在动的老鼠数
+  G.mouseSqueakActive = () => !!mouseRunLoop;
   G.mouseSqueakCount = () => mouseSqueakN;
   G.updateMouseSqueak = () => {
     const S = G.session || {};
@@ -545,13 +553,17 @@ module.exports = function (G) {
     if (playing && G.preys) {
       for (let i = 0; i < G.preys.length; i++) {
         const p = G.preys[i];
-        if (p.type === "mouse" && (p.state === "peek" || p.state === "dart") &&
+        if (p.type === "mouse" && (p.state === "peek" || p.state === "dart" || p.state === "scurry") &&
             (p.fade == null || p.fade > 0.5)) n++;
       }
     }
     mouseSqueakN = n;
-    if (!G.config.sound || n === 0) { if (mouseSqueakOn) G.stopMouseSqueak(); return; }
-    if (!mouseSqueakOn) { mouseSqueakOn = true; mouseSqueakTick(); }
+    const active = !!G.config.sound && n > 0;
+    if (active && !mouseRunLoop) {
+      mouseRunLoop = G.platform.loopSfx ? G.platform.loopSfx(MOUSE_RUN, MOUSE_RUN_VOL) : null;
+    } else if (!active && mouseRunLoop) {
+      G.stopMouseSqueak();
+    }
   };
   G.playFlutter = () => {
     tone("triangle", 1900, 2400, 0.05, 0.07);

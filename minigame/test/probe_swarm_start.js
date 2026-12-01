@@ -8,7 +8,7 @@ const pc = (function () {
   }
   throw new Error("找不到 playwright-core");
 })();
-const ROOT = "/Users/lipeng/www/myproject/cat-game/minigame";
+const ROOT = path.resolve(__dirname, "..");
 
 (async () => {
   const browser = await pc.chromium.launch({
